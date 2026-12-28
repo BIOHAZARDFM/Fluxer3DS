@@ -60,15 +60,9 @@ static int install_ca_bundle(void)
     mkdir("sdmc:/3ds/Fluxer3DS/data", 0777);
     mkdir("sdmc:/3ds/Fluxer3DS/data/ssl", 0777);
 
-    f = fopen(path, "rb");
-    if (f) {
-        if (fseek(f, 0, SEEK_END) == 0)
-            size = ftell(f);
-        fclose(f);
-        if (size > 100000)
-            return 1;
-    }
-
+    /* Always refresh the on-card copy from the bundle embedded in this
+       executable. A previous version may be large enough to look valid but
+       still contain expired or incomplete trust roots. */
     f = fopen(path, "wb");
     if (!f)
         return 0;
@@ -1084,20 +1078,27 @@ static Result api_request(
 
     cc = curl_easy_perform(easy);
     if (cc != CURLE_OK) {
-        curl_easy_getinfo(easy, CURLINFO_OS_ERRNO, &os_error);
-        curl_easy_getinfo(easy, CURLINFO_SSL_VERIFYRESULT, &verify_result);
-        if (detail && detail_size) {
-            if (curl_error[0])
-                snprintf(detail, detail_size,
-                         "HTTPS: %.72s (curl %d, OS %ld, cert %ld)",
-                         curl_error, (int)cc, os_error, verify_result);
-            else
-                snprintf(detail, detail_size,
-                         "HTTPS: %s (curl %d, OS %ld, cert %ld)",
-                         curl_easy_strerror(cc), (int)cc,
-                         os_error, verify_result);
+        /* Some 3DS mbedTLS/libcurl builds report a shutdown error after the
+           server has already sent a complete HTTP response. In that case
+           the response is usable; do not discard a valid login/API reply. */
+        curl_easy_getinfo(easy, CURLINFO_RESPONSE_CODE, &status);
+        if (!(cc == CURLE_SSL_SHUTDOWN_FAILED &&
+              status >= 200 && status < 600 && output.used > 0)) {
+            curl_easy_getinfo(easy, CURLINFO_OS_ERRNO, &os_error);
+            curl_easy_getinfo(easy, CURLINFO_SSL_VERIFYRESULT, &verify_result);
+            if (detail && detail_size) {
+                if (curl_error[0])
+                    snprintf(detail, detail_size,
+                             "HTTPS: %.72s (curl %d, OS %ld, cert %ld)",
+                             curl_error, (int)cc, os_error, verify_result);
+                else
+                    snprintf(detail, detail_size,
+                             "HTTPS: %s (curl %d, OS %ld, cert %ld)",
+                             curl_easy_strerror(cc), (int)cc,
+                             os_error, verify_result);
+            }
+            goto done;
         }
-        goto done;
     }
 
     cc = curl_easy_getinfo(easy, CURLINFO_RESPONSE_CODE, &status);
