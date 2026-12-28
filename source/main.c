@@ -1700,6 +1700,49 @@ static void draw_text(
     C2D_DrawText(&text, C2D_WithColor, x, y, 0.5f, scale, scale, color);
 }
 
+static void draw_wrapped_status(const char *value, float x, float y,
+                                float scale, u32 color)
+{
+    const char *p = value ? value : "";
+    int line = 0;
+    const int max_chars = 40;
+    const int max_lines = 5;
+
+    while (*p && line < max_lines) {
+        char part[48];
+        const char *start = p;
+        int n = 0;
+        int last_space = -1;
+
+        while (*p && *p != '\\n' && n < max_chars) {
+            if (*p == ' ') last_space = n;
+            p++;
+            n++;
+        }
+
+        if (*p && *p != '\\n' && n == max_chars && last_space > 0) {
+            n = last_space;
+            p = start + n;
+        }
+
+        while (n > 0 && start[n - 1] == ' ') n--;
+        if (n >= (int)sizeof(part)) n = (int)sizeof(part) - 1;
+        memcpy(part, start, (size_t)n);
+        part[n] = '\\0';
+
+        if (line == max_lines - 1 && p[0] && p[0] != '\\n' && n > 3) {
+            part[n - 3] = '.';
+            part[n - 2] = '.';
+            part[n - 1] = '.';
+        }
+
+        draw_text(part, x, y + (float)line * 11.0f, scale, color);
+        line++;
+        if (*p == ' ') p++;
+        else if (*p == '\\n') p++;
+    }
+}
+
 static void draw_aero_background(int width, int height) {
     int y;
     /* A small, cheap blue-to-aqua gradient: no textures or large assets. */
@@ -1798,13 +1841,13 @@ static void render_bottom(void) {
             draw_zip_cloth(10,43,300,130);
             draw_text("Welcome to Fluxer",22,51,0.60f,theme_color(247,255,255,255));
             draw_text("Sign in to your real account.",22,82,0.42f,theme_color(220,244,246,255));
-            draw_text(status_text,22,113,0.27f,app_state==3?theme_color(255,211,211,255):theme_color(231,250,250,255));
+            draw_wrapped_status(status_text,22,111,0.34f,app_state==3?theme_color(255,211,211,255):theme_color(231,250,250,255));
             draw_aero_button(10,185,300,45,app_state==4?"Verifying security check...":"Sign in with email and password",app_state==4?theme_color(92,165,184,255):COL_ACCENT);
         } else if(app_state==1) {
             draw_zip_cloth(10,43,300,130);
             draw_text("Two-factor authentication",22,51,0.50f,theme_color(247,255,255,255));
             draw_text("Use your authenticator app",22,82,0.41f,theme_color(220,244,246,255));
-            draw_text(status_text,22,120,0.28f,theme_color(224,255,239,255));
+            draw_wrapped_status(status_text,22,119,0.34f,theme_color(224,255,239,255));
             draw_aero_button(10,185,300,45,"Enter verification code",COL_ACCENT);
         }
         return;
