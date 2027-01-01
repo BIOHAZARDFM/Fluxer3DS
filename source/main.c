@@ -13,6 +13,7 @@
 #include <zlib.h>
 #include "altcha.h"
 #include "cacert_bundle.h"
+#include "image_loader.h"
 
 static u32 theme_color(u8 r, u8 g, u8 b, u8 a);
 static int ui_dark_mode = 0;
@@ -473,6 +474,9 @@ static char expressions_guild_id[32]="";
 static int dm_count=0,guild_count=0,channel_count=0,message_count=0,friend_count=0;
 static int circle_scroll_latch=0;
 static int chat_cursor_enabled=0;
+static LoadedTexture media_texture;
+static int media_viewer_open=0;
+static char media_cache_path[256];
 static float chat_cursor_x=200.0f,chat_cursor_y=120.0f;
 static u64 chat_cursor_last_move=0;
 static int screen_state=0,selected_index=0,list_offset=0,active_guild=0,active_channel=0,active_is_dm=0;
@@ -992,6 +996,85 @@ static void upload_attachment_path(const char *path){
 end:
     if(mime)curl_mime_free(mime);if(headers)curl_slist_free_all(headers);if(easy)curl_easy_cleanup(easy);
 }
+
+static size_t media_file_write(void *ptr,size_t size,size_t count,void *userdata) {
+    FILE *f=(FILE *)userdata;
+    if(size && count>(size_t)-1/size)return 0;
+    return fwrite(ptr,size,count,f);
+}
+static int download_media_file(const char *url,const char *path) {
+    CURL *easy=NULL;
+    FILE *f=NULL;
+    CURLcode cc;
+    long status=0;
+    int ok=0;
+    mkdir("sdmc:/3ds",0777);
+    mkdir("sdmc:/3ds/Fluxer3DS",0777);
+    mkdir("sdmc:/3ds/Fluxer3DS/cache",0777);
+    f=fopen(path,"wb");
+    if(!f)return 0;
+    easy=curl_easy_init();
+    if(!easy)goto done;
+    curl_easy_setopt(easy,CURLOPT_URL,url);
+    curl_easy_setopt(easy,CURLOPT_WRITEFUNCTION,media_file_write);
+    curl_easy_setopt(easy,CURLOPT_WRITEDATA,f);
+    curl_easy_setopt(easy,CURLOPT_FOLLOWLOCATION,1L);
+    curl_easy_setopt(easy,CURLOPT_USERAGENT,"Fluxer3DS/0.5");
+    curl_easy_setopt(easy,CURLOPT_CAINFO,"sdmc:/3ds/Fluxer3DS/data/ssl/cacert.pem");
+    curl_easy_setopt(easy,CURLOPT_NOSIGNAL,1L);
+    curl_easy_setopt(easy,CURLOPT_CONNECTTIMEOUT,20L);
+    curl_easy_setopt(easy,CURLOPT_TIMEOUT,90L);
+    curl_easy_setopt(easy,CURLOPT_SSLVERSION,CURL_SSLVERSION_TLSv1_2);
+    curl_easy_setopt(easy,CURLOPT_SSL_VERIFYPEER,1L);
+    curl_easy_setopt(easy,CURLOPT_SSL_VERIFYHOST,2L);
+    cc=curl_easy_perform(easy);
+    if(cc!=CURLE_OK) {
+        snprintf(home_status,sizeof(home_status),"Media download failed: %.70s",curl_easy_strerror(cc));
+        goto done;
+    }
+    if(curl_easy_getinfo(easy,CURLINFO_RESPONSE_CODE,&status)!=CURLE_OK||status<200||status>=300) {
+        snprintf(home_status,sizeof(home_status),"Media download HTTP %ld",status);
+        goto done;
+    }
+    ok=1;
+done:
+    if(easy)curl_easy_cleanup(easy);
+    if(f)fclose(f);
+    if(!ok)remove(path);
+    return ok;
+}
+static void close_media_viewer(void) {
+    media_viewer_open=0;
+    if(media_texture.valid)image_texture_free(&media_texture);
+    snprintf(home_status,sizeof(home_status),"Returned to chat.");
+}
+static void open_image_attachment(int message_index) {
+    struct stat st;
+    char path[256];
+    if(message_index<0||message_index>=message_count)return;
+    if(!message_items[message_index].attachment_url[0])return;
+    if(!message_items[message_index].attachment_is_image) {
+        snprintf(home_status,sizeof(home_status),"Video playback is not available yet.");
+        return;
+    }
+    snprintf(path,sizeof(path),"sdmc:/3ds/Fluxer3DS/cache/%s.img",
+             message_items[message_index].id[0]?message_items[message_index].id:"image");
+    snprintf(home_status,sizeof(home_status),"Loading image...");
+    if(stat(path,&st)!=0||st.st_size<=0) {
+        if(!download_media_file(message_items[message_index].attachment_url,path))return;
+    }
+    if(media_texture.valid)image_texture_free(&media_texture);
+    if(!image_load_from_file(path,&media_texture)) {
+        remove(path);
+        snprintf(home_status,sizeof(home_status),"Image format or size not supported (max 8 MB, 1024px).");
+        return;
+    }
+    snprintf(media_cache_path,sizeof(media_cache_path),"%s",path);
+    media_viewer_open=1;
+    chat_cursor_enabled=0;
+    snprintf(home_status,sizeof(home_status),"Image opened. Press B to return.");
+}
+
 static void open_attachment_menu(void){attachment_browser=1;attachment_selection=0;attachment_offset=0;}
 
 static void send_chat_message(void) {
@@ -2267,7 +2350,14 @@ static void draw_wrapped_message(const char *value,float x,float y,
 static void render_top(void) {
     int i;
     draw_aero_background(400,240);
-    if(app_state==2&&screen_state==2) {
+    if(app_state==2&&screen_state==2&&media_viewer_open) {
+        float sx,sy,ox,oy;
+        draw_aero_panel(8,7,384,226);
+        image_fit_dims(media_texture.src_width,media_texture.src_height,376,190,&sx,&sy,&ox,&oy);
+        C2D_DrawImageAt(media_texture.image,12.0f+ox,13.0f+oy,0.1f,NULL,sx,sy);
+        draw_text("IMAGE VIEWER",16,8,0.38f,COL_ACCENT);
+        draw_text("B: back to chat",16,220,0.34f,COL_TEXT);
+    } else if(app_state==2&&screen_state==2) {
         draw_aero_panel(8,7,384,36);
         draw_text(selected_channel_name,18,12,0.62f,COL_TEXT);
         draw_text(account_name,282,18,0.34f,COL_GREEN);
@@ -2289,11 +2379,12 @@ static void render_top(void) {
                     draw_text(desc,17,y+44,0.25f,COL_MUTED);
                 }
             } else if(message_items[idx].attachment_url[0]) {
-                const char *kind=message_items[idx].attachment_is_image?"IMAGE":"FILE";
+                const char *kind=message_items[idx].attachment_is_image?"OPEN IMAGE":"VIDEO / FILE";
                 char label[116];
-                snprintf(label,sizeof(label),"[%s] %.78s",kind,
+                snprintf(label,sizeof(label),"[ %s ] %.56s",kind,
                          message_items[idx].attachment_name[0]?message_items[idx].attachment_name:"attachment");
-                draw_text(label,250,y+35,0.32f,COL_ACCENT);
+                draw_aero_panel(244,y+30,140,19);
+                draw_text(label,249,y+35,0.27f,COL_ACCENT);
             }
         }
         draw_text(home_status,14,190,0.34f,theme_color(255,255,255,255));
@@ -2389,6 +2480,11 @@ int main(int argc, char *argv[])
         u32 down = hidKeysDown();
         u32 held = hidKeysHeld();
         circlePosition circle;
+        if(media_viewer_open) {
+            if(down&KEY_B)close_media_viewer();
+            down=0;
+            held=0;
+        }
         if(app_state==2 && screen_state==2) {
             if((held&(KEY_L|KEY_R))==(KEY_L|KEY_R) && (down&(KEY_L|KEY_R))) {
                 chat_cursor_enabled=!chat_cursor_enabled;
@@ -2413,7 +2509,14 @@ int main(int argc, char *argv[])
                     if(chat_cursor_y>237.0f)chat_cursor_y=237.0f;
                     if(held&(KEY_LEFT|KEY_RIGHT|KEY_UP|KEY_DOWN))chat_cursor_last_move=now;
                 }
-                if(down&KEY_A) snprintf(home_status,sizeof(home_status),"Image selection is not available yet.");
+                if(down&KEY_A) {
+                    int base=(message_count>3?message_count-3:0)-list_offset;
+                    int row=(int)((chat_cursor_y-49.0f)/56.0f);
+                    int idx=base+row;
+                    if(chat_cursor_x>=242.0f&&chat_cursor_y>=49.0f&&row>=0&&row<3&&idx>=0&&idx<message_count)
+                        open_image_attachment(idx);
+                    else snprintf(home_status,sizeof(home_status),"Move the cursor onto an image attachment, then press A.");
+                }
                 if(down&KEY_B) {
                     chat_cursor_enabled=0;
                     snprintf(home_status,sizeof(home_status),"Cursor hidden.");
