@@ -2405,46 +2405,62 @@ static void render_top(void) {
         draw_aero_panel(8,7,384,36);
         draw_text(selected_channel_name,18,12,0.62f,COL_TEXT);
         draw_text(account_name,282,18,0.34f,COL_GREEN);
-        for(i=0;i<3&&i<message_count;i++) {
-            int base=(message_count>3?message_count-3:0)-list_offset;
-            int idx=base+i; float y=49+i*56;
-            if(idx<0) continue;
-            draw_aero_panel(10,y,380,52);
-            draw_text(message_items[idx].author,17,y+2,0.39f,COL_ACCENT);
-            draw_wrapped_message(message_items[idx].content,17,y+14,0.36f,COL_TEXT,4);
-            if(message_items[idx].embed_title[0] || message_items[idx].embed_description[0]) {
-                char embed_line[112];
-                snprintf(embed_line,sizeof(embed_line),"%.96s",
-                         message_items[idx].embed_title[0]?message_items[idx].embed_title:
-                         (message_items[idx].embed_provider[0]?message_items[idx].embed_provider:message_items[idx].embed_url));
-                draw_text(embed_line,17,y+36,0.29f,COL_ACCENT);
-                if(message_items[idx].embed_description[0]) {
-                    char desc[104];snprintf(desc,sizeof(desc),"%.100s",message_items[idx].embed_description);
-                    draw_text(desc,17,y+44,0.25f,COL_MUTED);
-                }
+        {
+            int visible=3, first, j, has_media=0;
+            for(j=0;j<message_count&&j<3;j++) {
+                int check=message_count-1-j-list_offset;
+                if(check>=0&&message_items[check].attachment_count>0) has_media=1;
             }
-            if(message_items[idx].attachment_count>0) {
-                int ai;
-                for(ai=0;ai<message_items[idx].attachment_count;ai++) {
-                    float ax=174.0f+(ai%2)*106.0f;
-                    float ay=y+31.0f+(ai/2)*9.0f;
-                    char short_name[13];
-                    const char *name=message_items[idx].attachments[ai].name;
-                    const char *kind=message_items[idx].attachments[ai].is_image?"IMG":
-                        (message_items[idx].attachments[ai].is_video?"VID":
-                        (message_items[idx].attachments[ai].is_audio?"AUD":"FILE"));
-                    size_t n=strlen(name);
-                    if(n>10) { memcpy(short_name,name,9); short_name[9]='~'; short_name[10]='\\0'; }
-                    else snprintf(short_name,sizeof(short_name),"%s",name[0]?name:"attachment");
-                    draw_aero_panel(ax,ay,102,8);
-                    draw_text(short_name,ax+3,ay+1,0.19f,COL_TEXT);
-                    draw_aero_button(ax+72,ay,28,8,"OPEN",COL_ACCENT);
-                    draw_text(kind,ax+55,ay+1,0.15f,COL_MUTED);
+            /* Give media messages room to breathe: two taller message cards
+               replace the cramped three-card view while attachments are visible. */
+            if(has_media) visible=2;
+            first=message_count>visible?message_count-visible:0;
+            first-=list_offset;
+            for(i=0;i<visible&&i<message_count;i++) {
+                int idx=first+i;
+                float y=has_media?48.0f+i*82.0f:49.0f+i*56.0f;
+                float panel_h=has_media?78.0f:52.0f;
+                if(idx<0||idx>=message_count) continue;
+                draw_aero_panel(10,y,380,panel_h);
+                draw_text(message_items[idx].author,17,y+2,0.39f,COL_ACCENT);
+                draw_wrapped_message(message_items[idx].content,17,y+14,0.36f,COL_TEXT,has_media?1:4);
+                if(!has_media&&(message_items[idx].embed_title[0] || message_items[idx].embed_description[0])) {
+                    char embed_line[112];
+                    snprintf(embed_line,sizeof(embed_line),"%.96s",
+                             message_items[idx].embed_title[0]?message_items[idx].embed_title:
+                             (message_items[idx].embed_provider[0]?message_items[idx].embed_provider:message_items[idx].embed_url));
+                    draw_text(embed_line,17,y+36,0.29f,COL_ACCENT);
+                    if(message_items[idx].embed_description[0]) {
+                        char desc[104];snprintf(desc,sizeof(desc),"%.100s",message_items[idx].embed_description);
+                        draw_text(desc,17,y+44,0.25f,COL_MUTED);
+                    }
+                }
+                if(message_items[idx].attachment_count>0) {
+                    int ai, limit=message_items[idx].attachment_count;
+                    if(limit>4) limit=4;
+                    for(ai=0;ai<limit;ai++) {
+                        float ax=17.0f;
+                        float ay=y+29.0f+ai*12.0f;
+                        char short_name[64];
+                        const char *name=message_items[idx].attachments[ai].name;
+                        const char *kind=message_items[idx].attachments[ai].is_image?"IMG":
+                            (message_items[idx].attachments[ai].is_video?"VID":
+                            (message_items[idx].attachments[ai].is_audio?"AUD":"FILE"));
+                        size_t n=strlen(name);
+                        if(n>43) { memcpy(short_name,name,40); short_name[40]='~'; short_name[41]='\\0'; }
+                        else snprintf(short_name,sizeof(short_name),"%s",name[0]?name:"attachment");
+                        draw_aero_panel(ax,ay,366,11);
+                        draw_text(short_name,ax+5,ay+1,0.29f,COL_TEXT);
+                        draw_text(kind,ax+307,ay+2,0.20f,COL_MUTED);
+                        draw_aero_button(ax+328,ay,35,11,"OPEN",COL_ACCENT);
+                    }
+                    if(message_items[idx].attachment_count>4)
+                        draw_text("More attachments are available in this message.",22,y+70,0.22f,COL_MUTED);
                 }
             }
         }
-        draw_text(home_status,14,190,0.34f,theme_color(255,255,255,255));
-        draw_text(chat_cursor_enabled?"L+R: cursor on   D-pad: move   A: select   B: close":"L+R: show cursor   Circle Pad: scroll",14,213,0.34f,theme_color(255,255,255,255));
+        draw_text(home_status,14,216,0.30f,theme_color(255,255,255,255));
+        draw_text(chat_cursor_enabled?"L+R: cursor on   D-pad: move   A: select   B: close":"L+R: show cursor   Circle Pad: scroll",14,232,0.27f,theme_color(255,255,255,255));
         if(chat_cursor_enabled) {
             C2D_DrawRectSolid(chat_cursor_x-7.0f,chat_cursor_y-1.0f,0.02f,14.0f,2.0f,theme_color(255,255,255,255));
             C2D_DrawRectSolid(chat_cursor_x-1.0f,chat_cursor_y-7.0f,0.02f,2.0f,14.0f,theme_color(255,255,255,255));
@@ -2566,19 +2582,25 @@ int main(int argc, char *argv[])
                     if(held&(KEY_LEFT|KEY_RIGHT|KEY_UP|KEY_DOWN))chat_cursor_last_move=now;
                 }
                 if(down&KEY_A) {
-                    int base=(message_count>3?message_count-3:0)-list_offset;
-                    int row=(int)((chat_cursor_y-49.0f)/56.0f);
+                    int has_media=0, visible=3, j;
+                    for(j=0;j<message_count&&j<3;j++) {
+                        int check=message_count-1-j-list_offset;
+                        if(check>=0&&message_items[check].attachment_count>0) has_media=1;
+                    }
+                    if(has_media) visible=2;
+                    int base=(message_count>visible?message_count-visible:0)-list_offset;
+                    float step=has_media?82.0f:56.0f;
+                    float top=has_media?48.0f:49.0f;
+                    int row=(int)((chat_cursor_y-top)/step);
                     int idx=base+row;
-                    int col=(int)((chat_cursor_x-174.0f)/106.0f);
-                    int media_row=(int)((chat_cursor_y-(49.0f+row*56.0f+31.0f))/9.0f);
-                    int slot=media_row*2+col;
-                    float card_y=49.0f+row*56.0f;
-                    if(row>=0&&row<3&&idx>=0&&idx<message_count&&
-                       chat_cursor_y>=card_y+31.0f&&chat_cursor_y<=card_y+49.0f&&
-                       chat_cursor_x>=174.0f&&col>=0&&col<2&&
-                       media_row>=0&&media_row<2&&slot>=0&&
-                       slot<message_items[idx].attachment_count)
+                    float card_y=top+row*step;
+                    int slot=(int)((chat_cursor_y-(card_y+29.0f))/12.0f);
+                    if(has_media&&row>=0&&row<2&&idx>=0&&idx<message_count&&
+                       chat_cursor_y>=card_y+29.0f&&chat_cursor_y<=card_y+77.0f&&
+                       chat_cursor_x>=17.0f&&chat_cursor_x<=383.0f&&
+                       slot>=0&&slot<message_items[idx].attachment_count&&slot<4)
                         open_image_attachment(idx,slot);
+                    else if(!has_media) snprintf(home_status,sizeof(home_status),"No attachment cards are visible.");
                     else snprintf(home_status,sizeof(home_status),"Move the cursor onto an attachment tile, then press A.");
                 }
                 if(down&KEY_B) {
