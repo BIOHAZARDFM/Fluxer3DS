@@ -449,7 +449,14 @@ static void delete_saved_session(void);
 #define MAX_ITEMS 256
 #define MAX_MESSAGES 50
 typedef struct { char id[32]; char name[72]; char peer_id[32]; int type; } ChatItem;
-typedef struct { char id[32]; char author[48]; char content[512]; } ChatMessage;
+typedef struct {
+    char id[32];
+    char author[48];
+    char content[512];
+    char attachment_url[512];
+    char attachment_name[96];
+    int attachment_is_image;
+} ChatMessage;
 typedef struct { char id[32]; char name[40]; int animated; } GuildExpression;
 typedef struct { char id[32]; char name[72]; int dm_index; } FriendItem;
 static ChatItem dm_items[MAX_ITEMS], guild_items[MAX_ITEMS], channel_items[MAX_ITEMS];
@@ -761,6 +768,32 @@ static void load_messages(const char *channel_id,const char *name,int is_dm,int 
                 if(json_top_object(obj,"author",author_obj,sizeof(author_obj))) {
                     if(!json_top_string(author_obj,"global_name",message_items[message_count].author,sizeof(message_items[message_count].author)))
                         json_top_string(author_obj,"username",message_items[message_count].author,sizeof(message_items[message_count].author));
+                }
+            }
+            /* Preserve the first attachment's metadata. Fluxer returns
+               attachments as an array of objects nested in each message. */
+            {
+                const char *av=NULL,*ae=NULL;
+                if(json_member_span(obj,"attachments",&av,&ae) && *av=='[') {
+                    const char *ap=av+1;
+                    while(ap<ae && (*ap==' '||*ap=='\\t'||*ap=='\\r'||*ap=='\\n')) ap++;
+                    if(ap<ae && *ap=='{') {
+                        const char *aend=object_end(ap);
+                        if(aend && aend<=ae) {
+                            size_t an=(size_t)(aend-ap);
+                            char attachment_obj[2048];
+                            if(an<sizeof(attachment_obj)) {
+                                memcpy(attachment_obj,ap,an); attachment_obj[an]='\\0';
+                                json_top_string(attachment_obj,"url",message_items[message_count].attachment_url,sizeof(message_items[message_count].attachment_url));
+                                json_top_string(attachment_obj,"filename",message_items[message_count].attachment_name,sizeof(message_items[message_count].attachment_name));
+                                {
+                                    char mime[96]={0};
+                                    json_top_string(attachment_obj,"content_type",mime,sizeof(mime));
+                                    message_items[message_count].attachment_is_image=(strncmp(mime,"image/",6)==0);
+                                }
+                            }
+                        }
+                    }
                 }
             }
             if(!message_items[message_count].id[0]) { p=end; continue; }
@@ -2203,6 +2236,13 @@ static void render_top(void) {
             draw_aero_panel(10,y,380,52);
             draw_text(message_items[idx].author,17,y+2,0.39f,COL_ACCENT);
             draw_wrapped_message(message_items[idx].content,17,y+14,0.36f,COL_TEXT,4);
+            if(message_items[idx].attachment_url[0]) {
+                const char *kind=message_items[idx].attachment_is_image?"IMAGE":"FILE";
+                char label[116];
+                snprintf(label,sizeof(label),"[%s] %.78s",kind,
+                         message_items[idx].attachment_name[0]?message_items[idx].attachment_name:"attachment");
+                draw_text(label,250,y+35,0.32f,COL_ACCENT);
+            }
         }
         draw_text(home_status,14,190,0.34f,theme_color(255,255,255,255));
         draw_text(chat_cursor_enabled?"L+R: cursor on   D-pad: move   A: select   B: close":"L+R: show cursor   Circle Pad: scroll",14,213,0.34f,theme_color(255,255,255,255));
