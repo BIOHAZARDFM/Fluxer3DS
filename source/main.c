@@ -2544,7 +2544,13 @@ int main(int argc, char *argv[])
                     } else if(down&KEY_B)attachment_browser=0;
                 } else if(attachment_browser==4) {
                     if(down&KEY_B) {attachment_browser=1;attachment_selection=0;}
-                    else if(down&(KEY_UP|KEY_DOWN)) attachment_selection=attachment_selection?0:1;
+                    else if(attach_touch && touch.py>=166) {
+                        attachment_selection=touch.px<160?0:1;
+                        if(attachment_selection==0) {
+                            snprintf(home_status,sizeof(home_status),"Capturing photo to SD...");
+                            if(capture_photo_to_png()) attachment_browser=3;
+                        } else snprintf(home_status,sizeof(home_status),"Video recording is not available yet.");
+                    } else if(down&(KEY_UP|KEY_DOWN)) attachment_selection=attachment_selection?0:1;
                     else if(down&KEY_A) {
                         if(attachment_selection==0) {
                             snprintf(home_status,sizeof(home_status),"Capturing photo to SD...");
