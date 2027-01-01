@@ -2291,7 +2291,7 @@ static void render_bottom(void) {
         draw_aero_button(8,174,174,38,"KEYBOARD",theme_color(74,164,194,255));
         draw_aero_button(188,174,40,38,":)",COL_ACCENT);
         draw_aero_button(232,174,80,38,"SEND",COL_GREEN);
-        draw_text("Y: attach   X: emoji panel",10,222,0.26f,theme_color(255,255,255,255));
+        draw_text("Y: attach   L+Y: voice   X: emoji",10,222,0.25f,theme_color(255,255,255,255));
     }
     if(transition_active) {
         float t=(float)(osGetTime()-transition_started)/320.0f; float size,alpha;
