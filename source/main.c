@@ -816,7 +816,7 @@ static void load_messages(const char *channel_id,const char *name,int is_dm,int 
                                 const char *ext=strrchr(att->name,'.');
                                 if(ext&&(!strcasecmp(ext,".jpg")||!strcasecmp(ext,".jpeg")||
                                    !strcasecmp(ext,".png")||!strcasecmp(ext,".gif")||
-                                   !strcasecmp(ext,".webp")||!strcasecmp(ext,".bmp")))att->is_image=1;
+                                   !strcasecmp(ext,".webp")))att->is_image=1;
                                 if(ext&&(!strcasecmp(ext,".mp4")||!strcasecmp(ext,".m4v")||
                                    !strcasecmp(ext,".mov")||!strcasecmp(ext,".webm")||
                                    !strcasecmp(ext,".ogv")||!strcasecmp(ext,".avi")||
@@ -1090,8 +1090,15 @@ static void open_image_attachment(int message_index,int attachment_index) {
         snprintf(home_status,sizeof(home_status),"Video player is not integrated yet.");
         return;
     }
+    if(att->is_audio) {
+        snprintf(home_status,sizeof(home_status),"Audio detected. Playback is not integrated yet.");
+        return;
+    }
     if(!att->is_image) {
-        snprintf(home_status,sizeof(home_status),"This attachment is not a supported image.");
+        if(att->is_video)
+            snprintf(home_status,sizeof(home_status),"Video detected. Decoder is not integrated yet.");
+        else
+            snprintf(home_status,sizeof(home_status),"This file type has no viewer yet.");
         return;
     }
     snprintf(path,sizeof(path),"sdmc:/3ds/Fluxer3DS/cache/%s-%d.img",
