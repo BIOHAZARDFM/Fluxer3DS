@@ -2546,7 +2546,9 @@ int main(int argc, char *argv[])
                     int row=(int)((chat_cursor_y-49.0f)/56.0f);
                     int idx=base+row;
                     int slot=(int)((chat_cursor_x-174.0f)/53.0f);
-                    if(chat_cursor_y>=80.0f&&row>=0&&row<3&&idx>=0&&idx<message_count&&
+                    float card_y=49.0f+row*56.0f;
+                    if(row>=0&&row<3&&idx>=0&&idx<message_count&&
+                       chat_cursor_y>=card_y+31.0f&&chat_cursor_y<=card_y+49.0f&&
                        chat_cursor_x>=174.0f&&slot>=0&&slot<message_items[idx].attachment_count)
                         open_image_attachment(idx,slot);
                     else snprintf(home_status,sizeof(home_status),"Move the cursor onto an attachment tile, then press A.");
@@ -2868,6 +2870,7 @@ int main(int argc, char *argv[])
         C3D_FrameEnd(0);
     }
 
+    if(media_texture.valid)image_texture_free(&media_texture);
     memset(session_token, 0, sizeof(session_token));
     memset(mfa_ticket, 0, sizeof(mfa_ticket));
 
