@@ -483,7 +483,6 @@ static int circle_scroll_latch=0;
 static int chat_cursor_enabled=0;
 static LoadedTexture media_texture;
 static int media_viewer_open=0;
-static char media_cache_path[256];
 static char media_viewer_name[96];
 static float chat_cursor_x=200.0f,chat_cursor_y=120.0f;
 static u64 chat_cursor_last_move=0;
@@ -1099,7 +1098,6 @@ static void open_image_attachment(int message_index,int attachment_index) {
         snprintf(home_status,sizeof(home_status),"Image format or size not supported (max 8 MB, 1024px).");
         return;
     }
-    snprintf(media_cache_path,sizeof(media_cache_path),"%s",path);
     snprintf(media_viewer_name,sizeof(media_viewer_name),"%s",att->name[0]?att->name:"Image attachment");
     media_viewer_open=1;
     chat_cursor_enabled=0;
@@ -2384,8 +2382,8 @@ static void render_top(void) {
     if(app_state==2&&screen_state==2&&media_viewer_open) {
         float sx,sy,ox,oy;
         draw_aero_panel(8,7,384,226);
-        image_fit_dims(media_texture.src_width,media_texture.src_height,376,190,&sx,&sy,&ox,&oy);
-        C2D_DrawImageAt(media_texture.image,12.0f+ox,13.0f+oy,0.1f,NULL,sx,sy);
+        image_fit_dims(media_texture.src_width,media_texture.src_height,376,178,&sx,&sy,&ox,&oy);
+        C2D_DrawImageAt(media_texture.image,12.0f+ox,28.0f+oy,0.1f,NULL,sx,sy);
         draw_text(media_viewer_name,16,8,0.38f,COL_ACCENT);
         draw_text("B: back to chat",16,220,0.34f,COL_TEXT);
     } else if(app_state==2&&screen_state==2) {
