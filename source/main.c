@@ -794,7 +794,7 @@ static void load_messages(const char *channel_id,const char *name,int is_dm,int 
                 if(json_member_span(obj,"attachments",&av,&ae) && *av=='[') {
                     const char *ap=av+1;
                     while(ap<ae && message_items[message_count].attachment_count<MAX_MESSAGE_ATTACHMENTS) {
-                        while(ap<ae && (*ap==' '||*ap=='\\t'||*ap=='\\r'||*ap=='\\n'||*ap==','))ap++;
+                        while(ap<ae && (*ap==' '||*ap=='\t'||*ap=='\r'||*ap=='\n'||*ap==','))ap++;
                         if(ap>=ae||*ap!= '{')break;
                         const char *aend=object_end(ap);
                         if(!aend||aend>ae)break;
@@ -804,7 +804,7 @@ static void load_messages(const char *channel_id,const char *name,int is_dm,int 
                             int ai=message_items[message_count].attachment_count;
                             ChatAttachment *att=&message_items[message_count].attachments[ai];
                             memset(att,0,sizeof(*att));
-                            memcpy(attachment_obj,ap,an);attachment_obj[an]='\\0';
+                            memcpy(attachment_obj,ap,an);attachment_obj[an]='\0';
                             json_top_string(attachment_obj,"url",att->url,sizeof(att->url));
                             json_top_string(attachment_obj,"filename",att->name,sizeof(att->name));
                             json_top_string(attachment_obj,"content_type",att->mime,sizeof(att->mime));
@@ -1019,8 +1019,11 @@ end:
 
 static size_t media_file_write(void *ptr,size_t size,size_t count,void *userdata) {
     FILE *f=(FILE *)userdata;
+    size_t bytes;
     if(size && count>(size_t)-1/size)return 0;
-    return fwrite(ptr,size,count,f);
+    bytes=size*count;
+    if(ftell(f)<0 || (unsigned long)ftell(f)+bytes>8UL*1024UL*1024UL)return 0;
+    return fwrite(ptr,1,bytes,f);
 }
 static int download_media_file(const char *url,const char *path) {
     CURL *easy=NULL;
