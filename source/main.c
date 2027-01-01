@@ -459,6 +459,7 @@ typedef struct {
     char embed_title[96];
     char embed_description[160];
     char embed_url[256];
+    char embed_provider[72];
 } ChatMessage;
 typedef struct { char id[32]; char name[40]; int animated; } GuildExpression;
 typedef struct { char id[32]; char name[72]; int dm_index; } FriendItem;
@@ -491,8 +492,9 @@ typedef struct { char name[128]; int is_dir; } AttachmentEntry;
 static AttachmentEntry attachment_entries[ATTACH_MAX_FILES];
 static int attachment_count=0,attachment_selection=0,attachment_offset=0;
 static int attachment_browser=0;
+static u64 attachment_last_move=0;
 static char attachment_dir[256]="sdmc:/";
-static char captured_photo_path[256]="sdmc:/3ds/Fluxer3DS/captured-photo.png";
+static char captured_photo_path[256]="sdmc:/3ds/Fluxer3DS/photos/fluxer-photo.png";
 static char message_draft[INPUT_MAX]="";
 static char home_status[160]="Loading Fluxer chats...",selected_channel_name[72]="";
 
@@ -517,7 +519,7 @@ static int parse_items(const char *json,ChatItem *out,int max,int dm) {
     p++;
     while(*p && count<max) {
         if(*p=='{') {
-            const char *end=object_end(p); char obj[4096]; size_t n;
+            const char *end=object_end(p); char obj[8192]; size_t n;
             if (!end)
                 break;
             n = (size_t)(end - p);
@@ -815,6 +817,11 @@ static void load_messages(const char *channel_id,const char *name,int is_dm,int 
                                 json_top_string(embed_obj,"title",message_items[message_count].embed_title,sizeof(message_items[message_count].embed_title));
                                 json_top_string(embed_obj,"description",message_items[message_count].embed_description,sizeof(message_items[message_count].embed_description));
                                 json_top_string(embed_obj,"url",message_items[message_count].embed_url,sizeof(message_items[message_count].embed_url));
+                                {
+                                    char provider_obj[512];
+                                    if(json_top_object(embed_obj,"provider",provider_obj,sizeof(provider_obj)))
+                                        json_top_string(provider_obj,"name",message_items[message_count].embed_provider,sizeof(message_items[message_count].embed_provider));
+                                }
                             }
                         }
                     }
@@ -901,7 +908,8 @@ static int capture_photo_to_png(void){
     u16 *pixels=memalign(0x1000,CAMERA_RGB_BYTES);
     u32 bytes=0;Handle event=0;Result rc=0;
     int initialized=0,active=0,capturing=0,ok=0;
-    mkdir("sdmc:/3ds",0777);mkdir("sdmc:/3ds/Fluxer3DS",0777);
+    mkdir("sdmc:/3ds",0777);mkdir("sdmc:/3ds/Fluxer3DS",0777);mkdir("sdmc:/3ds/Fluxer3DS/photos",0777);
+    snprintf(captured_photo_path,sizeof(captured_photo_path),"sdmc:/3ds/Fluxer3DS/photos/photo-%lu.png",(unsigned long)osGetTime());
     if(!pixels){snprintf(home_status,sizeof(home_status),"Not enough memory for camera.");return 0;}
     memset(pixels,0,CAMERA_RGB_BYTES);
     rc=camInit();if(R_FAILED(rc))goto fail;initialized=1;
@@ -2116,10 +2124,19 @@ static void render_bottom(void) {
         draw_text("MESSAGE COMPOSER",12,40,0.39f,theme_color(255,255,255,255));
         if(attachment_browser==1) {
             draw_text("ATTACH TO THIS CHAT",12,40,0.39f,theme_color(255,255,255,255));
-            draw_aero_button(8,70,304,38,"TAKE PHOTO",attachment_selection==0?COL_GREEN:COL_ACCENT);
+            draw_aero_button(8,70,304,38,"CAMERA: PHOTO / VIDEO",attachment_selection==0?COL_GREEN:COL_ACCENT);
             draw_aero_button(8,116,304,38,"BROWSE SD CARD",attachment_selection==1?COL_GREEN:COL_ACCENT);
             draw_aero_button(8,174,304,38,"CANCEL",attachment_selection==2?COL_GREEN:COL_RED);
-            draw_text("A: choose   B: close",12,222,0.30f,COL_TEXT);
+            draw_text("Choose camera mode on next screen",12,222,0.30f,COL_TEXT);
+        } else if(attachment_browser==4) {
+            draw_text("CAMERA",12,40,0.42f,theme_color(255,255,255,255));
+            draw_aero_panel(8,64,304,90);
+            draw_text("LIVE PREVIEW NOT AVAILABLE",20,84,0.36f,COL_ACCENT);
+            draw_text("Photo capture is supported.",20,108,0.34f,COL_TEXT);
+            draw_text("Video recording is not supported yet.",20,128,0.30f,COL_MUTED);
+            draw_aero_button(8,166,146,38,"TAKE PHOTO",attachment_selection==0?COL_GREEN:COL_ACCENT);
+            draw_aero_button(166,166,146,38,"VIDEO",attachment_selection==1?COL_GREEN:COL_ACCENT);
+            draw_text("A: choose   B: back",12,222,0.30f,COL_TEXT);
         } else if(attachment_browser==2) {
             char folder[52];snprintf(folder,sizeof(folder),"SD: %.40s",attachment_dir);
             draw_text(folder,10,40,0.30f,theme_color(255,255,255,255));
@@ -2262,9 +2279,14 @@ static void render_top(void) {
             draw_wrapped_message(message_items[idx].content,17,y+14,0.36f,COL_TEXT,4);
             if(message_items[idx].embed_title[0] || message_items[idx].embed_description[0]) {
                 char embed_line[112];
-                snprintf(embed_line,sizeof(embed_line),"LINK: %.96s",
-                         message_items[idx].embed_title[0]?message_items[idx].embed_title:message_items[idx].embed_description);
-                draw_text(embed_line,17,y+39,0.29f,COL_ACCENT);
+                snprintf(embed_line,sizeof(embed_line),"%.96s",
+                         message_items[idx].embed_title[0]?message_items[idx].embed_title:
+                         (message_items[idx].embed_provider[0]?message_items[idx].embed_provider:message_items[idx].embed_url));
+                draw_text(embed_line,17,y+36,0.29f,COL_ACCENT);
+                if(message_items[idx].embed_description[0]) {
+                    char desc[104];snprintf(desc,sizeof(desc),"%.100s",message_items[idx].embed_description);
+                    draw_text(desc,17,y+44,0.25f,COL_MUTED);
+                }
             } else if(message_items[idx].attachment_url[0]) {
                 const char *kind=message_items[idx].attachment_is_image?"IMAGE":"FILE";
                 char label[116];
@@ -2516,10 +2538,19 @@ int main(int argc, char *argv[])
                     else if((down&KEY_A)||attach_touch) {
                         int choice=attachment_selection;
                         if(attach_touch){if(touch.py>=70&&touch.py<110)choice=0;else if(touch.py>=116&&touch.py<156)choice=1;else if(touch.py>=174)choice=2;}
-                        if(choice==0){snprintf(home_status,sizeof(home_status),"Opening camera...");if(capture_photo_to_png())attachment_browser=3;}
+                        if(choice==0){attachment_browser=4;attachment_selection=0;}
                         else if(choice==1){snprintf(attachment_dir,sizeof(attachment_dir),"sdmc:/");refresh_attachment_entries();attachment_browser=2;}
                         else attachment_browser=0;
                     } else if(down&KEY_B)attachment_browser=0;
+                } else if(attachment_browser==4) {
+                    if(down&KEY_B) {attachment_browser=1;attachment_selection=0;}
+                    else if(down&(KEY_UP|KEY_DOWN)) attachment_selection=attachment_selection?0:1;
+                    else if(down&KEY_A) {
+                        if(attachment_selection==0) {
+                            snprintf(home_status,sizeof(home_status),"Capturing photo to SD...");
+                            if(capture_photo_to_png()) attachment_browser=3;
+                        } else snprintf(home_status,sizeof(home_status),"Video recording is not available yet.");
+                    }
                 } else if(attachment_browser==2) {
                     if(down&KEY_B){
                         size_t n=strlen(attachment_dir);
@@ -2537,8 +2568,8 @@ int main(int argc, char *argv[])
                         if(attachment_selection<0) attachment_selection=0;
                         if(attachment_selection>=attachment_count) attachment_selection=attachment_count?attachment_count-1:0;
                         attachment_offset=(attachment_selection/6)*6;
-                    } else if((down&KEY_UP)||(hidKeysHeld()&KEY_UP)){if(attachment_selection>0)attachment_selection--;if(attachment_selection<attachment_offset)attachment_offset=attachment_selection;}
-                    else if((down&KEY_DOWN)||(hidKeysHeld()&KEY_DOWN)){if(attachment_selection+1<attachment_count)attachment_selection++;if(attachment_selection>=attachment_offset+6)attachment_offset=attachment_selection-5;}
+                    } else if(((down&KEY_UP)||(held&KEY_UP)) && osGetTime()-attachment_last_move>=160){if(attachment_selection>0)attachment_selection--;if(attachment_selection<attachment_offset)attachment_offset=attachment_selection;attachment_last_move=osGetTime();}
+                    else if(((down&KEY_DOWN)||(held&KEY_DOWN)) && osGetTime()-attachment_last_move>=160){if(attachment_selection+1<attachment_count)attachment_selection++;if(attachment_selection>=attachment_offset+6)attachment_offset=attachment_selection-5;attachment_last_move=osGetTime();}
                     else if((down&KEY_A)||attach_touch){
                         int idx=attachment_selection;
                         if(attach_touch){idx=attachment_offset+(touch.py-62)/25;if(idx>=attachment_offset+6)idx=attachment_offset+5;}
@@ -2550,8 +2581,13 @@ int main(int argc, char *argv[])
                         }
                     }
                 } else if(attachment_browser==3) {
-                    if((down&KEY_A)||(attach_touch&&touch.py>=174&&touch.px<160)){upload_attachment_path(captured_photo_path);attachment_browser=0;}
-                    else if((down&KEY_B)||(attach_touch&&touch.py>=174))attachment_browser=0;
+                    if((down&KEY_A)||(attach_touch&&touch.py>=174&&touch.px<160)){
+                        struct stat photo_stat;
+                        if(stat(captured_photo_path,&photo_stat)==0 && S_ISREG(photo_stat.st_mode) && photo_stat.st_size>0) {
+                            upload_attachment_path(captured_photo_path);
+                            if(strncmp(home_status,"File sent successfully.",23)==0) attachment_browser=0;
+                        } else snprintf(home_status,sizeof(home_status),"Saved photo missing from SD card.");
+                    } else if((down&KEY_B)||(attach_touch&&touch.py>=174))attachment_browser=0;
                 }
             } else if(settings_touched) {
                 if(screen_state==4) { screen_state=settings_return_screen; theme_wheel_open=0; }
