@@ -14,6 +14,7 @@
 #include "altcha.h"
 #include "cacert_bundle.h"
 #include "image_loader.h"
+#include "camera_preview.h"
 #include "voice_message.h"
 
 static u32 theme_color(u8 r, u8 g, u8 b, u8 a);
@@ -1075,6 +1076,7 @@ done:
 }
 static void close_media_viewer(void) {
     media_viewer_open=0;
+    camera_preview_stop();
     if(media_texture.valid)image_texture_free(&media_texture);
     snprintf(home_status,sizeof(home_status),"Returned to chat.");
 }
@@ -2250,7 +2252,16 @@ static void render_bottom(void) {
         draw_text("A: choose   B: back",14,229,0.30f,COL_TEXT);
     } else if(screen_state==2) {
         draw_text("MESSAGE COMPOSER",12,40,0.39f,theme_color(255,255,255,255));
-        if(attachment_browser==1) {
+        if(attachment_browser==5) {
+            draw_text("CAMERA CONTROLS",12,40,0.43f,theme_color(255,255,255,255));
+            draw_aero_panel(8,72,304,66);
+            draw_text("Live preview is shown on the top screen.",18,84,0.34f,COL_TEXT);
+            draw_text("Choose PHOTO to capture this frame.",18,108,0.31f,COL_MUTED);
+            draw_aero_button(8,154,146,38,"PHOTO",attachment_selection==0?COL_GREEN:COL_ACCENT);
+            draw_aero_button(166,154,146,38,"VIDEO",attachment_selection==1?COL_GREEN:COL_ACCENT);
+            draw_aero_button(8,202,304,24,"CLOSE CAMERA",COL_RED);
+            draw_text("VIDEO recording is not ready yet.",12,232,0.24f,COL_MUTED);
+        } else if(attachment_browser==1) {
             draw_text("ATTACH TO THIS CHAT",12,40,0.39f,theme_color(255,255,255,255));
             draw_aero_button(8,70,304,38,"CAMERA: PHOTO / VIDEO",attachment_selection==0?COL_GREEN:COL_ACCENT);
             draw_aero_button(8,116,304,38,"BROWSE SD CARD",attachment_selection==1?COL_GREEN:COL_ACCENT);
@@ -2394,7 +2405,15 @@ static void draw_wrapped_message(const char *value,float x,float y,
 static void render_top(void) {
     int i;
     draw_aero_background(400,240);
-    if(app_state==2&&screen_state==2&&media_viewer_open) {
+    if(app_state==2&&screen_state==2&&attachment_browser==5) {
+        C2D_Image *preview=camera_preview_image();
+        draw_aero_panel(4,4,392,232);
+        if(preview) C2D_DrawImageAt(*preview,0.0f,0.0f,0.1f,NULL,1.0f,1.0f);
+        else draw_text("Starting camera preview...",18,108,0.48f,COL_TEXT);
+        draw_aero_panel(8,8,145,22);
+        draw_text("FLUXER CAMERA",16,13,0.36f,COL_TEXT);
+        draw_text("B: close camera",12,218,0.34f,COL_TEXT);
+    } else if(app_state==2&&screen_state==2&&media_viewer_open) {
         float sx,sy,ox,oy;
         draw_aero_panel(8,7,384,226);
         image_fit_dims(media_texture.src_width,media_texture.src_height,376,178,&sx,&sy,&ox,&oy);
@@ -2548,6 +2567,7 @@ int main(int argc, char *argv[])
 
     while (aptMainLoop()) {
         hidScanInput();
+        if(attachment_browser==5) camera_preview_update();
 
         u32 down = hidKeysDown();
         u32 held = hidKeysHeld();
@@ -2633,7 +2653,7 @@ int main(int argc, char *argv[])
         int settings_primary_swatch=0,settings_secondary_swatch=0;
         if(down&KEY_TOUCH) {
             hidTouchRead(&touch);
-            if(app_state==2&&screen_state==2&&attachment_browser&&touch.px>=8&&touch.px<=312&&touch.py>=60&&touch.py<=220)attach_touch=1;
+            if(app_state==2&&screen_state==2&&attachment_browser&&touch.px>=8&&touch.px<=312&&touch.py>=60&&touch.py<=230)attach_touch=1;
             if(app_state==2 && !attachment_browser && touch.py>=36 && touch.py<=60 && touch.px>=230 && touch.px<=314)
                 settings_touched=1;
             if(app_state==2 && !attachment_browser && screen_state==4 && touch.py>=82 && touch.py<=107 && touch.px>=14 && touch.px<=196)
@@ -2728,41 +2748,43 @@ int main(int argc, char *argv[])
                     else if((down&KEY_A)||attach_touch) {
                         int choice=attachment_selection;
                         if(attach_touch){if(touch.py>=70&&touch.py<110)choice=0;else if(touch.py>=116&&touch.py<156)choice=1;else if(touch.py>=174)choice=2;}
-                        if(choice==0){attachment_browser=4;attachment_selection=0;}
+                        if(choice==0){attachment_selection=0;if(camera_preview_start())attachment_browser=5;else{attachment_browser=1;snprintf(home_status,sizeof(home_status),"Camera preview could not start.");}}
                         else if(choice==1){snprintf(attachment_dir,sizeof(attachment_dir),"sdmc:/");refresh_attachment_entries();attachment_browser=2;}
                         else attachment_browser=0;
                     } else if(down&KEY_B)attachment_browser=0;
+                } else if(attachment_browser==5) {
+                    int choose=-1;
+                    if(down&KEY_B) {
+                        camera_preview_stop();
+                        attachment_browser=1;
+                        attachment_selection=0;
+                    } else if(down&(KEY_UP|KEY_DOWN)) {
+                        attachment_selection=attachment_selection?0:1;
+                    } else if(attach_touch) {
+                        if(touch.py>=154&&touch.py<194) choose=touch.px<160?0:1;
+                        else if(touch.py>=202) choose=2;
+                    } else if(down&KEY_A) choose=attachment_selection;
+                    if(choose==2) {
+                        camera_preview_stop();
+                        attachment_browser=1;
+                    } else if(choose==0) {
+                        camera_preview_stop();
+                        snprintf(home_status,sizeof(home_status),"Capturing and saving photo...");
+                        if(capture_photo_to_png()) {
+                            struct stat photo_stat;
+                            if(stat(captured_photo_path,&photo_stat)==0 && S_ISREG(photo_stat.st_mode) && photo_stat.st_size>0) {
+                                snprintf(home_status,sizeof(home_status),"Uploading saved photo...");
+                                upload_attachment_path(captured_photo_path);
+                                if(strncmp(home_status,"File sent successfully.",23)==0) attachment_browser=0;
+                                else attachment_browser=3;
+                            } else {snprintf(home_status,sizeof(home_status),"Photo save failed: file missing.");attachment_browser=1;}
+                        } else attachment_browser=1;
+                    } else if(choose==1) {
+                        snprintf(home_status,sizeof(home_status),"Video capture is not implemented yet.");
+                    }
                 } else if(attachment_browser==4) {
                     if(down&KEY_B) {attachment_browser=1;attachment_selection=0;}
-                    else if(attach_touch && touch.py>=166) {
-                        attachment_selection=touch.px<160?0:1;
-                        if(attachment_selection==0) {
-                            snprintf(home_status,sizeof(home_status),"Capturing and saving photo...");
-                            if(capture_photo_to_png()) {
-                                struct stat photo_stat;
-                                if(stat(captured_photo_path,&photo_stat)==0 && S_ISREG(photo_stat.st_mode) && photo_stat.st_size>0) {
-                                    snprintf(home_status,sizeof(home_status),"Uploading saved photo...");
-                                    upload_attachment_path(captured_photo_path);
-                                    if(strncmp(home_status,"File sent successfully.",23)==0) attachment_browser=0;
-                                    else attachment_browser=3;
-                                } else {snprintf(home_status,sizeof(home_status),"Photo save failed: file missing.");attachment_browser=1;}
-                            } else attachment_browser=1;
-                        } else snprintf(home_status,sizeof(home_status),"Video recording is not available yet.");
-                    } else if(down&(KEY_UP|KEY_DOWN)) attachment_selection=attachment_selection?0:1;
-                    else if(down&KEY_A) {
-                        if(attachment_selection==0) {
-                            snprintf(home_status,sizeof(home_status),"Capturing and saving photo...");
-                            if(capture_photo_to_png()) {
-                                struct stat photo_stat;
-                                if(stat(captured_photo_path,&photo_stat)==0 && S_ISREG(photo_stat.st_mode) && photo_stat.st_size>0) {
-                                    snprintf(home_status,sizeof(home_status),"Uploading saved photo...");
-                                    upload_attachment_path(captured_photo_path);
-                                    if(strncmp(home_status,"File sent successfully.",23)==0) attachment_browser=0;
-                                    else attachment_browser=3;
-                                } else {snprintf(home_status,sizeof(home_status),"Photo save failed: file missing.");attachment_browser=1;}
-                            } else attachment_browser=1;
-                        } else snprintf(home_status,sizeof(home_status),"Video recording is not available yet.");
-                    }
+                    else if(down&KEY_A) {attachment_browser=5;attachment_selection=0;}
                 } else if(attachment_browser==2) {
                     if(down&KEY_B){
                         size_t n=strlen(attachment_dir);
