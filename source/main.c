@@ -450,13 +450,20 @@ static void delete_saved_session(void);
 #define MAX_ITEMS 256
 #define MAX_MESSAGES 50
 typedef struct { char id[32]; char name[72]; char peer_id[32]; int type; } ChatItem;
+#define MAX_MESSAGE_ATTACHMENTS 4
+typedef struct {
+    char url[512];
+    char name[96];
+    char mime[96];
+    int is_image;
+    int is_video;
+} ChatAttachment;
 typedef struct {
     char id[32];
     char author[48];
     char content[512];
-    char attachment_url[512];
-    char attachment_name[96];
-    int attachment_is_image;
+    ChatAttachment attachments[MAX_MESSAGE_ATTACHMENTS];
+    int attachment_count;
     char embed_title[96];
     char embed_description[160];
     char embed_url[256];
@@ -477,6 +484,7 @@ static int chat_cursor_enabled=0;
 static LoadedTexture media_texture;
 static int media_viewer_open=0;
 static char media_cache_path[256];
+static char media_viewer_name[96];
 static float chat_cursor_x=200.0f,chat_cursor_y=120.0f;
 static u64 chat_cursor_last_move=0;
 static int screen_state=0,selected_index=0,list_offset=0,active_guild=0,active_channel=0,active_is_dm=0;
@@ -779,29 +787,41 @@ static void load_messages(const char *channel_id,const char *name,int is_dm,int 
                         json_top_string(author_obj,"username",message_items[message_count].author,sizeof(message_items[message_count].author));
                 }
             }
-            /* Preserve the first attachment's metadata. Fluxer returns
-               attachments as an array of objects nested in each message. */
+            /* Preserve several attachment entries; media cards map directly
+               to this array so each item can be opened independently. */
             {
                 const char *av=NULL,*ae=NULL;
                 if(json_member_span(obj,"attachments",&av,&ae) && *av=='[') {
                     const char *ap=av+1;
-                    while(ap<ae && (*ap==' '||*ap=='\\t'||*ap=='\\r'||*ap=='\\n')) ap++;
-                    if(ap<ae && *ap=='{') {
+                    while(ap<ae && message_items[message_count].attachment_count<MAX_MESSAGE_ATTACHMENTS) {
+                        while(ap<ae && (*ap==' '||*ap=='\\t'||*ap=='\\r'||*ap=='\\n'||*ap==','))ap++;
+                        if(ap>=ae||*ap!= '{')break;
                         const char *aend=object_end(ap);
-                        if(aend && aend<=ae) {
-                            size_t an=(size_t)(aend-ap);
+                        if(!aend||aend>ae)break;
+                        size_t an=(size_t)(aend-ap);
+                        if(an<2048) {
                             char attachment_obj[2048];
-                            if(an<sizeof(attachment_obj)) {
-                                memcpy(attachment_obj,ap,an); attachment_obj[an]='\\0';
-                                json_top_string(attachment_obj,"url",message_items[message_count].attachment_url,sizeof(message_items[message_count].attachment_url));
-                                json_top_string(attachment_obj,"filename",message_items[message_count].attachment_name,sizeof(message_items[message_count].attachment_name));
-                                {
-                                    char mime[96]={0};
-                                    json_top_string(attachment_obj,"content_type",mime,sizeof(mime));
-                                    message_items[message_count].attachment_is_image=(strncmp(mime,"image/",6)==0);
-                                }
+                            int ai=message_items[message_count].attachment_count;
+                            ChatAttachment *att=&message_items[message_count].attachments[ai];
+                            memset(att,0,sizeof(*att));
+                            memcpy(attachment_obj,ap,an);attachment_obj[an]='\\0';
+                            json_top_string(attachment_obj,"url",att->url,sizeof(att->url));
+                            json_top_string(attachment_obj,"filename",att->name,sizeof(att->name));
+                            json_top_string(attachment_obj,"content_type",att->mime,sizeof(att->mime));
+                            att->is_image=(strncmp(att->mime,"image/",6)==0);
+                            att->is_video=(strncmp(att->mime,"video/",6)==0);
+                            if(!att->is_image&&!att->is_video) {
+                                const char *ext=strrchr(att->name,'.');
+                                if(ext&&(!strcasecmp(ext,".jpg")||!strcasecmp(ext,".jpeg")||
+                                   !strcasecmp(ext,".png")||!strcasecmp(ext,".gif")||
+                                   !strcasecmp(ext,".webp")))att->is_image=1;
+                                if(ext&&(!strcasecmp(ext,".mp4")||!strcasecmp(ext,".mov")||
+                                   !strcasecmp(ext,".webm")||!strcasecmp(ext,".ogv")||
+                                   !strcasecmp(ext,".avi")))att->is_video=1;
                             }
+                            if(att->url[0])message_items[message_count].attachment_count++;
                         }
+                        ap=aend;
                     }
                 }
             }
@@ -1048,20 +1068,27 @@ static void close_media_viewer(void) {
     if(media_texture.valid)image_texture_free(&media_texture);
     snprintf(home_status,sizeof(home_status),"Returned to chat.");
 }
-static void open_image_attachment(int message_index) {
+static void open_image_attachment(int message_index,int attachment_index) {
     struct stat st;
     char path[256];
+    ChatAttachment *att;
     if(message_index<0||message_index>=message_count)return;
-    if(!message_items[message_index].attachment_url[0])return;
-    if(!message_items[message_index].attachment_is_image) {
-        snprintf(home_status,sizeof(home_status),"Video playback is not available yet.");
+    if(attachment_index<0||attachment_index>=message_items[message_index].attachment_count)return;
+    att=&message_items[message_index].attachments[attachment_index];
+    if(!att->url[0])return;
+    if(att->is_video) {
+        snprintf(home_status,sizeof(home_status),"Video player is not integrated yet.");
         return;
     }
-    snprintf(path,sizeof(path),"sdmc:/3ds/Fluxer3DS/cache/%s.img",
-             message_items[message_index].id[0]?message_items[message_index].id:"image");
+    if(!att->is_image) {
+        snprintf(home_status,sizeof(home_status),"This attachment is not a supported image.");
+        return;
+    }
+    snprintf(path,sizeof(path),"sdmc:/3ds/Fluxer3DS/cache/%s-%d.img",
+             message_items[message_index].id[0]?message_items[message_index].id:"image",attachment_index);
     snprintf(home_status,sizeof(home_status),"Loading image...");
     if(stat(path,&st)!=0||st.st_size<=0) {
-        if(!download_media_file(message_items[message_index].attachment_url,path))return;
+        if(!download_media_file(att->url,path))return;
     }
     if(media_texture.valid)image_texture_free(&media_texture);
     if(!image_load_from_file(path,&media_texture)) {
@@ -1070,6 +1097,7 @@ static void open_image_attachment(int message_index) {
         return;
     }
     snprintf(media_cache_path,sizeof(media_cache_path),"%s",path);
+    snprintf(media_viewer_name,sizeof(media_viewer_name),"%s",att->name[0]?att->name:"Image attachment");
     media_viewer_open=1;
     chat_cursor_enabled=0;
     snprintf(home_status,sizeof(home_status),"Image opened. Press B to return.");
@@ -2355,7 +2383,7 @@ static void render_top(void) {
         draw_aero_panel(8,7,384,226);
         image_fit_dims(media_texture.src_width,media_texture.src_height,376,190,&sx,&sy,&ox,&oy);
         C2D_DrawImageAt(media_texture.image,12.0f+ox,13.0f+oy,0.1f,NULL,sx,sy);
-        draw_text("IMAGE VIEWER",16,8,0.38f,COL_ACCENT);
+        draw_text(media_viewer_name,16,8,0.38f,COL_ACCENT);
         draw_text("B: back to chat",16,220,0.34f,COL_TEXT);
     } else if(app_state==2&&screen_state==2) {
         draw_aero_panel(8,7,384,36);
@@ -2378,13 +2406,16 @@ static void render_top(void) {
                     char desc[104];snprintf(desc,sizeof(desc),"%.100s",message_items[idx].embed_description);
                     draw_text(desc,17,y+44,0.25f,COL_MUTED);
                 }
-            } else if(message_items[idx].attachment_url[0]) {
-                const char *kind=message_items[idx].attachment_is_image?"OPEN IMAGE":"VIDEO / FILE";
-                char label[116];
-                snprintf(label,sizeof(label),"[ %s ] %.56s",kind,
-                         message_items[idx].attachment_name[0]?message_items[idx].attachment_name:"attachment");
-                draw_aero_panel(244,y+30,140,19);
-                draw_text(label,249,y+35,0.27f,COL_ACCENT);
+            }
+            if(message_items[idx].attachment_count>0) {
+                int ai;
+                for(ai=0;ai<message_items[idx].attachment_count;ai++) {
+                    float ax=174.0f+ai*53.0f;
+                    const char *kind=message_items[idx].attachments[ai].is_image?"IMG":
+                                    (message_items[idx].attachments[ai].is_video?"VID":"FILE");
+                    draw_aero_panel(ax,y+31,50,18);
+                    draw_text(kind,ax+7,y+35,0.27f,COL_ACCENT);
+                }
             }
         }
         draw_text(home_status,14,190,0.34f,theme_color(255,255,255,255));
@@ -2513,9 +2544,11 @@ int main(int argc, char *argv[])
                     int base=(message_count>3?message_count-3:0)-list_offset;
                     int row=(int)((chat_cursor_y-49.0f)/56.0f);
                     int idx=base+row;
-                    if(chat_cursor_x>=242.0f&&chat_cursor_y>=49.0f&&row>=0&&row<3&&idx>=0&&idx<message_count)
-                        open_image_attachment(idx);
-                    else snprintf(home_status,sizeof(home_status),"Move the cursor onto an image attachment, then press A.");
+                    int slot=(int)((chat_cursor_x-174.0f)/53.0f);
+                    if(chat_cursor_y>=80.0f&&row>=0&&row<3&&idx>=0&&idx<message_count&&
+                       chat_cursor_x>=174.0f&&slot>=0&&slot<message_items[idx].attachment_count)
+                        open_image_attachment(idx,slot);
+                    else snprintf(home_status,sizeof(home_status),"Move the cursor onto an attachment tile, then press A.");
                 }
                 if(down&KEY_B) {
                     chat_cursor_enabled=0;
