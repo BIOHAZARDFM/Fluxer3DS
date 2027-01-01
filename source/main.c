@@ -461,6 +461,9 @@ static int guild_emoji_count=0,guild_sticker_count=0;
 static char expressions_guild_id[32]="";
 static int dm_count=0,guild_count=0,channel_count=0,message_count=0,friend_count=0;
 static int circle_scroll_latch=0;
+static int chat_cursor_enabled=0;
+static float chat_cursor_x=200.0f,chat_cursor_y=120.0f;
+static u64 chat_cursor_last_move=0;
 static int screen_state=0,selected_index=0,list_offset=0,active_guild=0,active_channel=0,active_is_dm=0;
 static int chat_return_screen=0,chat_return_selection=0;
 static int settings_return_screen=0;
@@ -2202,7 +2205,12 @@ static void render_top(void) {
             draw_wrapped_message(message_items[idx].content,17,y+14,0.36f,COL_TEXT,4);
         }
         draw_text(home_status,14,190,0.34f,theme_color(255,255,255,255));
-        draw_text("Circle Pad: scroll   B: tiles",14,213,0.34f,theme_color(255,255,255,255));
+        draw_text(chat_cursor_enabled?"L+R: cursor on   D-pad: move   A: select   B: close":"L+R: show cursor   Circle Pad: scroll",14,213,0.34f,theme_color(255,255,255,255));
+        if(chat_cursor_enabled) {
+            C2D_DrawRectSolid(chat_cursor_x-7.0f,chat_cursor_y-1.0f,0.02f,14.0f,2.0f,theme_color(255,255,255,255));
+            C2D_DrawRectSolid(chat_cursor_x-1.0f,chat_cursor_y-7.0f,0.02f,2.0f,14.0f,theme_color(255,255,255,255));
+            C2D_DrawRectSolid(chat_cursor_x-3.0f,chat_cursor_y-3.0f,0.01f,6.0f,6.0f,theme_color(29,93,124,255));
+        }
     } else if(app_state==2) {
         draw_aero_panel(14,12,372,212);
         draw_text("FLUXER",28,25,0.86f,COL_TEXT);
@@ -2287,7 +2295,38 @@ int main(int argc, char *argv[])
         hidScanInput();
 
         u32 down = hidKeysDown();
+        u32 held = hidKeysHeld();
         circlePosition circle;
+        if(app_state==2 && screen_state==2) {
+            if((held&(KEY_L|KEY_R))==(KEY_L|KEY_R) && (down&(KEY_L|KEY_R))) {
+                chat_cursor_enabled=!chat_cursor_enabled;
+                if(chat_cursor_enabled) {
+                    chat_cursor_x=200.0f;
+                    chat_cursor_y=120.0f;
+                    snprintf(home_status,sizeof(home_status),"Cursor enabled: D-pad move, A select, B close.");
+                } else snprintf(home_status,sizeof(home_status),"Cursor hidden.");
+            }
+            if(chat_cursor_enabled) {
+                u64 now=osGetTime();
+                if(now-chat_cursor_last_move>=45) {
+                    if(held&KEY_LEFT) chat_cursor_x-=3.0f;
+                    if(held&KEY_RIGHT) chat_cursor_x+=3.0f;
+                    if(held&KEY_UP) chat_cursor_y-=3.0f;
+                    if(held&KEY_DOWN) chat_cursor_y+=3.0f;
+                    if(chat_cursor_x<2.0f)chat_cursor_x=2.0f;
+                    if(chat_cursor_x>397.0f)chat_cursor_x=397.0f;
+                    if(chat_cursor_y<2.0f)chat_cursor_y=2.0f;
+                    if(chat_cursor_y>237.0f)chat_cursor_y=237.0f;
+                    if(held&(KEY_LEFT|KEY_RIGHT|KEY_UP|KEY_DOWN))chat_cursor_last_move=now;
+                }
+                if(down&KEY_A) snprintf(home_status,sizeof(home_status),"Image selection is not available yet.");
+                if(down&KEY_B) {
+                    chat_cursor_enabled=0;
+                    snprintf(home_status,sizeof(home_status),"Cursor hidden.");
+                }
+                down &= ~(KEY_A|KEY_B|KEY_UP|KEY_DOWN|KEY_LEFT|KEY_RIGHT);
+            }
+        } else chat_cursor_enabled=0;
         hidCircleRead(&circle);
         if(app_state==2 && screen_state==2) {
             /* Up on the Circle Pad means older messages (larger offset). */
