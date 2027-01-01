@@ -14,6 +14,7 @@
 #include "altcha.h"
 #include "cacert_bundle.h"
 #include "image_loader.h"
+#include "voice_message.h"
 
 static u32 theme_color(u8 r, u8 g, u8 b, u8 a);
 static int ui_dark_mode = 0;
@@ -2787,7 +2788,20 @@ int main(int argc, char *argv[])
             else if(screen_state==2&&composer_keyboard) open_message_keyboard();
             else if(screen_state==2&&composer_emoji) { emoji_panel_open=!emoji_panel_open; picker_mode=0; picker_selection=0; }
             else if(screen_state==2&&composer_send) send_chat_message();
-            else if(screen_state==2&&(down&KEY_Y)) { open_attachment_menu(); attachment_selection=0; attachment_offset=0; }
+            else if(screen_state==2&&(down&KEY_Y)) {
+                if(held&KEY_L) {
+                    int item_count=active_is_dm?dm_count:channel_count;
+                    if(active_channel>=0&&active_channel<item_count) {
+                        ChatItem *item=active_is_dm?&dm_items[active_channel]:&channel_items[active_channel];
+                        voice_message_record_and_send(item->id,session_token,home_status,sizeof(home_status));
+                        load_messages(item->id,item->name,active_is_dm,active_channel);
+                    } else snprintf(home_status,sizeof(home_status),"Open a chat before recording.");
+                } else {
+                    open_attachment_menu();
+                    attachment_selection=0;
+                    attachment_offset=0;
+                }
+            }
             else if(screen_state==2&&(down&KEY_A)) send_chat_message();
             else if(down&KEY_B) {
                 if(screen_state==2) { screen_state=chat_return_screen; selected_index=chat_return_selection; list_offset=(selected_index/6)*6; emoji_panel_open=0; }
