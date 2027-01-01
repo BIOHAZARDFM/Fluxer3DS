@@ -14,6 +14,7 @@
 #include "altcha.h"
 #include "cacert_bundle.h"
 #include "image_loader.h"
+#include "gif_player.h"
 #include "camera_preview.h"
 #include "voice_message.h"
 
@@ -485,6 +486,7 @@ static int dm_count=0,guild_count=0,channel_count=0,message_count=0,friend_count
 static int circle_scroll_latch=0;
 static int chat_cursor_enabled=0;
 static LoadedTexture media_texture;
+static GifPlayer media_gif;
 static int media_viewer_open=0;
 static char media_viewer_name[96];
 static float chat_cursor_x=200.0f,chat_cursor_y=120.0f;
@@ -1078,6 +1080,7 @@ static void close_media_viewer(void) {
     media_viewer_open=0;
     camera_preview_stop();
     if(media_texture.valid)image_texture_free(&media_texture);
+    gif_player_close(&media_gif);
     snprintf(home_status,sizeof(home_status),"Returned to chat.");
 }
 static void open_image_attachment(int message_index,int attachment_index) {
@@ -1110,10 +1113,20 @@ static void open_image_attachment(int message_index,int attachment_index) {
         if(!download_media_file(att->url,path))return;
     }
     if(media_texture.valid)image_texture_free(&media_texture);
-    if(!image_load_from_file(path,&media_texture)) {
-        remove(path);
-        snprintf(home_status,sizeof(home_status),"Image format or size not supported (max 8 MB, 1024px).");
-        return;
+    gif_player_close(&media_gif);
+    {
+        const char *ext=strrchr(path,'.');
+        if((ext&&strcasecmp(ext,".gif")==0) ||
+           (att->mime[0]&&strcasecmp(att->mime,"image/gif")==0)) {
+            if(!gif_player_open(path,&media_gif)) {
+                snprintf(home_status,sizeof(home_status),"GIF unsupported: max 400x240, 30 frames, 8 MB.");
+                return;
+            }
+        } else if(!image_load_from_file(path,&media_texture)) {
+            remove(path);
+            snprintf(home_status,sizeof(home_status),"Image format or size not supported (max 8 MB, 1024px).");
+            return;
+        }
     }
     snprintf(media_viewer_name,sizeof(media_viewer_name),"%s",att->name[0]?att->name:"Image attachment");
     media_viewer_open=1;
@@ -2416,10 +2429,15 @@ static void render_top(void) {
     } else if(app_state==2&&screen_state==2&&media_viewer_open) {
         float sx,sy,ox,oy;
         draw_aero_panel(8,7,384,226);
-        image_fit_dims(media_texture.src_width,media_texture.src_height,376,178,&sx,&sy,&ox,&oy);
-        C2D_DrawImageAt(media_texture.image,12.0f+ox,28.0f+oy,0.1f,NULL,sx,sy);
+        if(media_gif.valid) {
+            image_fit_dims(media_gif.width,media_gif.height,376,178,&sx,&sy,&ox,&oy);
+            C2D_DrawImageAt(media_gif.image,12.0f+ox,28.0f+oy,0.1f,NULL,sx,sy);
+        } else {
+            image_fit_dims(media_texture.src_width,media_texture.src_height,376,178,&sx,&sy,&ox,&oy);
+            C2D_DrawImageAt(media_texture.image,12.0f+ox,28.0f+oy,0.1f,NULL,sx,sy);
+        }
         draw_text(media_viewer_name,16,8,0.38f,COL_ACCENT);
-        draw_text("B: back to chat",16,220,0.34f,COL_TEXT);
+        draw_text(media_gif.valid?"GIF animation  |  B: back":"B: back to chat",16,220,0.34f,COL_TEXT);
     } else if(app_state==2&&screen_state==2) {
         draw_aero_panel(8,7,384,36);
         draw_text(selected_channel_name,18,12,0.62f,COL_TEXT);
@@ -2568,6 +2586,7 @@ int main(int argc, char *argv[])
     while (aptMainLoop()) {
         hidScanInput();
         if(attachment_browser==5) camera_preview_update();
+        if(media_viewer_open&&media_gif.valid) gif_player_update(&media_gif,osGetTime());
 
         u32 down = hidKeysDown();
         u32 held = hidKeysHeld();
