@@ -952,6 +952,7 @@ static void upload_attachment_path(const char *path){
     if(ext){
         if(!strcasecmp(ext,".jpg")||!strcasecmp(ext,".jpeg"))type="image/jpeg";
         else if(!strcasecmp(ext,".png"))type="image/png";
+        else if(!strcasecmp(ext,".png"))type="image/png";
         else if(!strcasecmp(ext,".gif"))type="image/gif";
         else if(!strcasecmp(ext,".webp"))type="image/webp";
         else if(!strcasecmp(ext,".mp4"))type="video/mp4";
@@ -986,7 +987,7 @@ static void upload_attachment_path(const char *path){
     curl_easy_setopt(easy,CURLOPT_SSL_VERIFYPEER,1L);curl_easy_setopt(easy,CURLOPT_SSL_VERIFYHOST,2L);
     {CURLcode cc=curl_easy_perform(easy);if(cc!=CURLE_OK){snprintf(home_status,sizeof(home_status),"Upload failed: %.90s",curl_easy_strerror(cc));goto end;}}
     if(curl_easy_getinfo(easy,CURLINFO_RESPONSE_CODE,&status)!=CURLE_OK){snprintf(home_status,sizeof(home_status),"No upload response.");goto end;}
-    if(status==200||status==201)snprintf(home_status,sizeof(home_status),"File sent successfully.");
+    if(status==200||status==201||status==204)snprintf(home_status,sizeof(home_status),"File sent successfully.");
     else snprintf(home_status,sizeof(home_status),"Upload rejected: HTTP %ld",status);
 end:
     if(mime)curl_mime_free(mime);if(headers)curl_slist_free_all(headers);if(easy)curl_easy_cleanup(easy);
@@ -2131,9 +2132,9 @@ static void render_bottom(void) {
         } else if(attachment_browser==4) {
             draw_text("CAMERA",12,40,0.42f,theme_color(255,255,255,255));
             draw_aero_panel(8,64,304,90);
-            draw_text("LIVE PREVIEW NOT AVAILABLE",20,84,0.36f,COL_ACCENT);
-            draw_text("Photo capture is supported.",20,108,0.34f,COL_TEXT);
-            draw_text("Video recording is not supported yet.",20,128,0.30f,COL_MUTED);
+            draw_text("Choose what to capture",20,84,0.36f,COL_ACCENT);
+            draw_text("Photo: save to SD and send to chat",20,108,0.30f,COL_TEXT);
+            draw_text("Video: not supported by this build",20,128,0.28f,COL_MUTED);
             draw_aero_button(8,166,146,38,"TAKE PHOTO",attachment_selection==0?COL_GREEN:COL_ACCENT);
             draw_aero_button(166,166,146,38,"VIDEO",attachment_selection==1?COL_GREEN:COL_ACCENT);
             draw_text("A: choose   B: back",12,222,0.30f,COL_TEXT);
@@ -2547,14 +2548,30 @@ int main(int argc, char *argv[])
                     else if(attach_touch && touch.py>=166) {
                         attachment_selection=touch.px<160?0:1;
                         if(attachment_selection==0) {
-                            snprintf(home_status,sizeof(home_status),"Capturing photo to SD...");
-                            if(capture_photo_to_png()) attachment_browser=3;
+                            snprintf(home_status,sizeof(home_status),"Capturing and saving photo...");
+                            if(capture_photo_to_png()) {
+                                struct stat photo_stat;
+                                if(stat(captured_photo_path,&photo_stat)==0 && S_ISREG(photo_stat.st_mode) && photo_stat.st_size>0) {
+                                    snprintf(home_status,sizeof(home_status),"Uploading saved photo...");
+                                    upload_attachment_path(captured_photo_path);
+                                    if(strncmp(home_status,"File sent successfully.",23)==0) attachment_browser=0;
+                                    else attachment_browser=3;
+                                } else {snprintf(home_status,sizeof(home_status),"Photo save failed: file missing.");attachment_browser=1;}
+                            } else attachment_browser=1;
                         } else snprintf(home_status,sizeof(home_status),"Video recording is not available yet.");
                     } else if(down&(KEY_UP|KEY_DOWN)) attachment_selection=attachment_selection?0:1;
                     else if(down&KEY_A) {
                         if(attachment_selection==0) {
-                            snprintf(home_status,sizeof(home_status),"Capturing photo to SD...");
-                            if(capture_photo_to_png()) attachment_browser=3;
+                            snprintf(home_status,sizeof(home_status),"Capturing and saving photo...");
+                            if(capture_photo_to_png()) {
+                                struct stat photo_stat;
+                                if(stat(captured_photo_path,&photo_stat)==0 && S_ISREG(photo_stat.st_mode) && photo_stat.st_size>0) {
+                                    snprintf(home_status,sizeof(home_status),"Uploading saved photo...");
+                                    upload_attachment_path(captured_photo_path);
+                                    if(strncmp(home_status,"File sent successfully.",23)==0) attachment_browser=0;
+                                    else attachment_browser=3;
+                                } else {snprintf(home_status,sizeof(home_status),"Photo save failed: file missing.");attachment_browser=1;}
+                            } else attachment_browser=1;
                         } else snprintf(home_status,sizeof(home_status),"Video recording is not available yet.");
                     }
                 } else if(attachment_browser==2) {
