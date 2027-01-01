@@ -2370,7 +2370,7 @@ int main(int argc, char *argv[])
             }
         } else chat_cursor_enabled=0;
         hidCircleRead(&circle);
-        if(app_state==2 && screen_state==2 && !chat_cursor_enabled) {
+        if(app_state==2 && screen_state==2 && !chat_cursor_enabled && !attachment_browser) {
             /* The cursor is a modal control mode: while active, neither the
                Circle Pad nor normal chat navigation may scroll the messages. */
             if(circle.dy > 60 && circle_scroll_latch != 1) {
@@ -2393,22 +2393,22 @@ int main(int argc, char *argv[])
         if(down&KEY_TOUCH) {
             hidTouchRead(&touch);
             if(app_state==2&&screen_state==2&&attachment_browser&&touch.px>=8&&touch.px<=312&&touch.py>=60&&touch.py<=220)attach_touch=1;
-            if(app_state==2 && touch.py>=36 && touch.py<=60 && touch.px>=230 && touch.px<=314)
+            if(app_state==2 && !attachment_browser && touch.py>=36 && touch.py<=60 && touch.px>=230 && touch.px<=314)
                 settings_touched=1;
-            if(app_state==2 && screen_state==4 && touch.py>=82 && touch.py<=107 && touch.px>=14 && touch.px<=196)
+            if(app_state==2 && !attachment_browser && screen_state==4 && touch.py>=82 && touch.py<=107 && touch.px>=14 && touch.px<=196)
                 settings_primary_touch=1;
-            if(app_state==2 && screen_state==4 && touch.py>=127 && touch.py<=152 && touch.px>=14 && touch.px<=196)
+            if(app_state==2 && !attachment_browser && screen_state==4 && touch.py>=127 && touch.py<=152 && touch.px>=14 && touch.px<=196)
                 settings_secondary_touch=1;
-            if(app_state==2 && screen_state==4 && theme_wheel_open &&
+            if(app_state==2 && !attachment_browser && screen_state==4 && theme_wheel_open &&
                touch.py>=108 && touch.py<=239 && touch.px>=30 && touch.px<=162) {
                 choose_theme_color(touch.px,touch.py);
             }
-            touched=touch.px>=10&&touch.px<=310&&touch.py>=185&&touch.py<=230;
-            if(app_state==2&&screen_state!=2&&touch.py>=61&&touch.py<214&&touch.px>=8&&touch.px<=312) {
+            touched=!attachment_browser&&touch.px>=10&&touch.px<=310&&touch.py>=185&&touch.py<=230;
+            if(app_state==2&&!attachment_browser&&screen_state!=2&&touch.py>=61&&touch.py<214&&touch.px>=8&&touch.px<=312) {
                 int col=touch.px<160?0:1,row=(touch.py-61)/55;
                 if(row>=0&&row<3) { tile_touched=1; tile_index=list_offset+row*2+col; }
             }
-            if(app_state==2&&screen_state!=2&&touch.py>=216&&touch.py<=239&&touch.px>=264&&touch.px<=312) {
+            if(app_state==2&&!attachment_browser&&screen_state!=2&&touch.py>=216&&touch.py<=239&&touch.px>=264&&touch.px<=312) {
                 int total=screen_state==0?guild_count+1:(screen_state==1?channel_count:friend_count);
                 if(touch.px<287) { if(list_offset>=2)list_offset-=2; else list_offset=0; }
                 else if(list_offset+6<total) list_offset+=2;
@@ -2508,8 +2508,8 @@ int main(int argc, char *argv[])
                         if(attachment_selection<0) attachment_selection=0;
                         if(attachment_selection>=attachment_count) attachment_selection=attachment_count?attachment_count-1:0;
                         attachment_offset=(attachment_selection/6)*6;
-                    } else if(hidKeysHeld()&KEY_UP){if(attachment_selection>0)attachment_selection--;if(attachment_selection<attachment_offset)attachment_offset=attachment_selection;}
-                    else if(hidKeysHeld()&KEY_DOWN){if(attachment_selection+1<attachment_count)attachment_selection++;if(attachment_selection>=attachment_offset+6)attachment_offset=attachment_selection-5;}
+                    } else if((down&KEY_UP)||(hidKeysHeld()&KEY_UP)){if(attachment_selection>0)attachment_selection--;if(attachment_selection<attachment_offset)attachment_offset=attachment_selection;}
+                    else if((down&KEY_DOWN)||(hidKeysHeld()&KEY_DOWN)){if(attachment_selection+1<attachment_count)attachment_selection++;if(attachment_selection>=attachment_offset+6)attachment_offset=attachment_selection-5;}
                     else if((down&KEY_A)||attach_touch){
                         int idx=attachment_selection;
                         if(attach_touch){idx=attachment_offset+(touch.py-62)/25;if(idx>=attachment_offset+6)idx=attachment_offset+5;}
@@ -2517,7 +2517,7 @@ int main(int argc, char *argv[])
                             AttachmentEntry *e=&attachment_entries[idx];char chosen[512];
                             snprintf(chosen,sizeof(chosen),"%s%s%s",attachment_dir,attachment_dir[strlen(attachment_dir)-1]=='/'?"":"/",e->name);
                             if(e->is_dir){snprintf(attachment_dir,sizeof(attachment_dir),"%s/",chosen);refresh_attachment_entries();}
-                            else{upload_attachment_path(chosen);attachment_browser=0;}
+                            else{upload_attachment_path(chosen);attachment_browser=0;attachment_selection=0;attachment_offset=0;}
                         }
                     }
                 } else if(attachment_browser==3) {
@@ -2560,7 +2560,7 @@ int main(int argc, char *argv[])
             else if(screen_state==2&&composer_keyboard) open_message_keyboard();
             else if(screen_state==2&&composer_emoji) { emoji_panel_open=!emoji_panel_open; picker_mode=0; picker_selection=0; }
             else if(screen_state==2&&composer_send) send_chat_message();
-            else if(screen_state==2&&(down&KEY_Y)) open_attachment_menu();
+            else if(screen_state==2&&(down&KEY_Y)) { open_attachment_menu(); attachment_selection=0; attachment_offset=0; }
             else if(screen_state==2&&(down&KEY_A)) send_chat_message();
             else if(down&KEY_B) {
                 if(screen_state==2) { screen_state=chat_return_screen; selected_index=chat_return_selection; list_offset=(selected_index/6)*6; emoji_panel_open=0; }
