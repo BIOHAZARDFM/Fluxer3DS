@@ -866,6 +866,11 @@ done:
     if(event)svcCloseHandle(event);if(capturing)CAMU_StopCapture(PORT_CAM1);
     if(active)CAMU_Activate(SELECT_NONE);if(initialized)camExit();free(pixels);return ok;
 }
+static size_t attachment_discard_response(char *ptr,size_t size,size_t count,void *userdata){
+    (void)ptr;(void)userdata;
+    if(size && count>(size_t)-1/size)return 0;
+    return size*count;
+}
 static void upload_attachment_path(const char *path){
     CURL *easy=NULL;curl_mime *mime=NULL;curl_mimepart *part;
     struct curl_slist *headers=NULL;struct stat st;
@@ -904,7 +909,9 @@ static void upload_attachment_path(const char *path){
     part=curl_mime_addpart(mime);
     if(!part||curl_mime_name(part,"files[0]")||curl_mime_filedata(part,path)||curl_mime_type(part,type)){snprintf(home_status,sizeof(home_status),"Could not attach file.");goto end;}
     curl_easy_setopt(easy,CURLOPT_URL,url);curl_easy_setopt(easy,CURLOPT_HTTPHEADER,headers);
-    curl_easy_setopt(easy,CURLOPT_MIMEPOST,mime);curl_easy_setopt(easy,CURLOPT_USERAGENT,"Fluxer3DS/0.4");
+    curl_easy_setopt(easy,CURLOPT_MIMEPOST,mime);
+    curl_easy_setopt(easy,CURLOPT_WRITEFUNCTION,attachment_discard_response);
+    curl_easy_setopt(easy,CURLOPT_USERAGENT,"Fluxer3DS/0.4");
     curl_easy_setopt(easy,CURLOPT_CAINFO,"sdmc:/3ds/Fluxer3DS/data/ssl/cacert.pem");
     curl_easy_setopt(easy,CURLOPT_NOSIGNAL,1L);curl_easy_setopt(easy,CURLOPT_CONNECTTIMEOUT,25L);
     curl_easy_setopt(easy,CURLOPT_TIMEOUT,180L);curl_easy_setopt(easy,CURLOPT_SSLVERSION,CURL_SSLVERSION_TLSv1_2);
@@ -2405,13 +2412,19 @@ int main(int argc, char *argv[])
                 } else if(attachment_browser==2) {
                     if(down&KEY_B){
                         size_t n=strlen(attachment_dir);
-                        if(n>6){char *slash=strrchr(attachment_dir,'/');if(slash&&slash>attachment_dir+5){if(slash==attachment_dir+6)attachment_dir[6]='\\0';else *slash='\\0';refresh_attachment_entries();}else attachment_browser=1;}
-                        else attachment_browser=1;
+                        if(n>6){
+                            char *slash=strrchr(attachment_dir,'/');
+                            if(slash && slash>attachment_dir+5){
+                                if(slash==attachment_dir+6)attachment_dir[7]='\\0';
+                                else *slash='\\0';
+                                refresh_attachment_entries();
+                            } else attachment_browser=1;
+                        } else attachment_browser=1;
                     } else if(down&KEY_UP){if(attachment_selection>0)attachment_selection--;if(attachment_selection<attachment_offset)attachment_offset=attachment_selection;}
                     else if(down&KEY_DOWN){if(attachment_selection+1<attachment_count)attachment_selection++;if(attachment_selection>=attachment_offset+6)attachment_offset=attachment_selection-5;}
                     else if((down&KEY_A)||attach_touch){
                         int idx=attachment_selection;
-                        if(attach_touch){idx=attachment_offset+(touch.py-62)/25;}
+                        if(attach_touch){idx=attachment_offset+(touch.py-62)/25;if(idx>=attachment_offset+6)idx=attachment_offset+5;}
                         if(idx>=0&&idx<attachment_count){
                             AttachmentEntry *e=&attachment_entries[idx];char chosen[512];
                             snprintf(chosen,sizeof(chosen),"%s%s%s",attachment_dir,attachment_dir[strlen(attachment_dir)-1]=='/'?"":"/",e->name);
