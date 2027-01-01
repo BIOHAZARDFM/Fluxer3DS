@@ -456,6 +456,9 @@ typedef struct {
     char attachment_url[512];
     char attachment_name[96];
     int attachment_is_image;
+    char embed_title[96];
+    char embed_description[160];
+    char embed_url[256];
 } ChatMessage;
 typedef struct { char id[32]; char name[40]; int animated; } GuildExpression;
 typedef struct { char id[32]; char name[72]; int dm_index; } FriendItem;
@@ -791,6 +794,27 @@ static void load_messages(const char *channel_id,const char *name,int is_dm,int 
                                     json_top_string(attachment_obj,"content_type",mime,sizeof(mime));
                                     message_items[message_count].attachment_is_image=(strncmp(mime,"image/",6)==0);
                                 }
+                            }
+                        }
+                    }
+                }
+            }
+            /* Keep the first rich embed's common display fields. */
+            {
+                const char *ev=NULL,*ee=NULL;
+                if(json_member_span(obj,"embeds",&ev,&ee) && *ev=='[') {
+                    const char *ep=ev+1;
+                    while(ep<ee && (*ep==' '||*ep=='\\t'||*ep=='\\r'||*ep=='\\n')) ep++;
+                    if(ep<ee && *ep=='{') {
+                        const char *eend=object_end(ep);
+                        if(eend && eend<=ee) {
+                            size_t en=(size_t)(eend-ep);
+                            char embed_obj[2048];
+                            if(en<sizeof(embed_obj)) {
+                                memcpy(embed_obj,ep,en); embed_obj[en]='\\0';
+                                json_top_string(embed_obj,"title",message_items[message_count].embed_title,sizeof(message_items[message_count].embed_title));
+                                json_top_string(embed_obj,"description",message_items[message_count].embed_description,sizeof(message_items[message_count].embed_description));
+                                json_top_string(embed_obj,"url",message_items[message_count].embed_url,sizeof(message_items[message_count].embed_url));
                             }
                         }
                     }
@@ -2236,7 +2260,12 @@ static void render_top(void) {
             draw_aero_panel(10,y,380,52);
             draw_text(message_items[idx].author,17,y+2,0.39f,COL_ACCENT);
             draw_wrapped_message(message_items[idx].content,17,y+14,0.36f,COL_TEXT,4);
-            if(message_items[idx].attachment_url[0]) {
+            if(message_items[idx].embed_title[0] || message_items[idx].embed_description[0]) {
+                char embed_line[112];
+                snprintf(embed_line,sizeof(embed_line),"LINK: %.96s",
+                         message_items[idx].embed_title[0]?message_items[idx].embed_title:message_items[idx].embed_description);
+                draw_text(embed_line,17,y+39,0.29f,COL_ACCENT);
+            } else if(message_items[idx].attachment_url[0]) {
                 const char *kind=message_items[idx].attachment_is_image?"IMAGE":"FILE";
                 char label[116];
                 snprintf(label,sizeof(label),"[%s] %.78s",kind,
