@@ -2347,6 +2347,8 @@ int main(int argc, char *argv[])
                 } else snprintf(home_status,sizeof(home_status),"Cursor hidden.");
             }
             if(chat_cursor_enabled) {
+                /* Consume every navigation input while cursor mode is active.
+                   This prevents the normal chat scroll handler from moving. */
                 u64 now=osGetTime();
                 if(now-chat_cursor_last_move>=45) {
                     if(held&KEY_LEFT) chat_cursor_x-=3.0f;
@@ -2368,8 +2370,9 @@ int main(int argc, char *argv[])
             }
         } else chat_cursor_enabled=0;
         hidCircleRead(&circle);
-        if(app_state==2 && screen_state==2) {
-            /* Up on the Circle Pad means older messages (larger offset). */
+        if(app_state==2 && screen_state==2 && !chat_cursor_enabled) {
+            /* The cursor is a modal control mode: while active, neither the
+               Circle Pad nor normal chat navigation may scroll the messages. */
             if(circle.dy > 60 && circle_scroll_latch != 1) {
                 int max_scroll=message_count>3?message_count-3:0;
                 if(list_offset<max_scroll) list_offset++;
