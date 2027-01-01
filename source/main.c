@@ -2102,7 +2102,7 @@ static void render_bottom(void) {
             for(i=0;i<6;i++){int idx=attachment_offset+i;char label[128];
                 if(idx<attachment_count){snprintf(label,sizeof(label),"%s%s",attachment_entries[idx].is_dir?"[DIR] ":"",attachment_entries[idx].name);
                     draw_aero_button(8,62+i*25,304,22,label,idx==attachment_selection?COL_GREEN:COL_ACCENT);}}
-            draw_text("A: open/send   B: parent",10,222,0.27f,COL_TEXT);
+            draw_text("D-pad: move  L/R: page  A: open/send  B: parent",10,222,0.27f,COL_TEXT);
         } else if(attachment_browser==3) {
             draw_text("PHOTO READY",12,40,0.39f,theme_color(255,255,255,255));
             draw_aero_panel(8,70,304,82);draw_text("captured-photo.png",18,94,0.38f,COL_TEXT);
@@ -2133,10 +2133,10 @@ static void render_bottom(void) {
             draw_text("Draft:",16,72,0.37f,COL_MUTED);
             draw_text(message_draft[0]?message_draft:"Your message will appear here.",16,98,0.40f,message_draft[0]?COL_TEXT:COL_MUTED);
         }
-        draw_aero_button(8,174,174,38,"ATTACH",theme_color(74,164,194,255));
+        draw_aero_button(8,174,174,38,"KEYBOARD",theme_color(74,164,194,255));
         draw_aero_button(188,174,40,38,":)",COL_ACCENT);
         draw_aero_button(232,174,80,38,"SEND",COL_GREEN);
-        draw_text("Y: keyboard   X: emoji panel",10,222,0.26f,theme_color(255,255,255,255));
+        draw_text("Y: attach   X: emoji panel",10,222,0.26f,theme_color(255,255,255,255));
     }
     if(transition_active) {
         float t=(float)(osGetTime()-transition_started)/320.0f; float size,alpha;
@@ -2499,8 +2499,14 @@ int main(int argc, char *argv[])
                                 refresh_attachment_entries();
                             } else attachment_browser=1;
                         } else attachment_browser=1;
-                    } else if(down&KEY_UP){if(attachment_selection>0)attachment_selection--;if(attachment_selection<attachment_offset)attachment_offset=attachment_selection;}
-                    else if(down&KEY_DOWN){if(attachment_selection+1<attachment_count)attachment_selection++;if(attachment_selection>=attachment_offset+6)attachment_offset=attachment_selection-5;}
+                    } else if((down&KEY_L)||(down&KEY_R)) {
+                        if(down&KEY_L) attachment_selection-=6;
+                        else attachment_selection+=6;
+                        if(attachment_selection<0) attachment_selection=0;
+                        if(attachment_selection>=attachment_count) attachment_selection=attachment_count?attachment_count-1:0;
+                        attachment_offset=(attachment_selection/6)*6;
+                    } else if(hidKeysHeld()&KEY_UP){if(attachment_selection>0)attachment_selection--;if(attachment_selection<attachment_offset)attachment_offset=attachment_selection;}
+                    else if(hidKeysHeld()&KEY_DOWN){if(attachment_selection+1<attachment_count)attachment_selection++;if(attachment_selection>=attachment_offset+6)attachment_offset=attachment_selection-5;}
                     else if((down&KEY_A)||attach_touch){
                         int idx=attachment_selection;
                         if(attach_touch){idx=attachment_offset+(touch.py-62)/25;if(idx>=attachment_offset+6)idx=attachment_offset+5;}
@@ -2548,10 +2554,10 @@ int main(int argc, char *argv[])
                     else if(down&KEY_DOWN) { if(picker_selection+4<count) picker_selection+=4; }
                 }
             } else if(screen_state==2&&emoji_panel_open&&(down&KEY_A)) activate_picker_item(picker_selection);
-            else if(screen_state==2&&composer_keyboard) open_attachment_menu();
+            else if(screen_state==2&&composer_keyboard) open_message_keyboard();
             else if(screen_state==2&&composer_emoji) { emoji_panel_open=!emoji_panel_open; picker_mode=0; picker_selection=0; }
             else if(screen_state==2&&composer_send) send_chat_message();
-            else if(screen_state==2&&(down&KEY_Y)) open_message_keyboard();
+            else if(screen_state==2&&(down&KEY_Y)) open_attachment_menu();
             else if(screen_state==2&&(down&KEY_A)) send_chat_message();
             else if(down&KEY_B) {
                 if(screen_state==2) { screen_state=chat_return_screen; selected_index=chat_return_selection; list_offset=(selected_index/6)*6; emoji_panel_open=0; }
