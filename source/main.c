@@ -1116,7 +1116,9 @@ static void open_image_attachment(int message_index,int attachment_index) {
     gif_player_close(&media_gif);
     {
         const char *ext=strrchr(path,'.');
+        const char *name_ext=strrchr(att->name,'.');
         if((ext&&strcasecmp(ext,".gif")==0) ||
+           (name_ext&&strcasecmp(name_ext,".gif")==0) ||
            (att->mime[0]&&strcasecmp(att->mime,"image/gif")==0)) {
             if(!gif_player_open(path,&media_gif)) {
                 snprintf(home_status,sizeof(home_status),"GIF unsupported: max 400x240, 30 frames, 8 MB.");
