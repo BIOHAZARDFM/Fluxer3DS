@@ -458,6 +458,7 @@ typedef struct {
     char mime[96];
     int is_image;
     int is_video;
+    int is_audio;
 } ChatAttachment;
 typedef struct {
     char id[32];
@@ -810,14 +811,20 @@ static void load_messages(const char *channel_id,const char *name,int is_dm,int 
                             json_top_string(attachment_obj,"content_type",att->mime,sizeof(att->mime));
                             att->is_image=(strncmp(att->mime,"image/",6)==0);
                             att->is_video=(strncmp(att->mime,"video/",6)==0);
-                            if(!att->is_image&&!att->is_video) {
+                            att->is_audio=(strncmp(att->mime,"audio/",6)==0);
+                            {
                                 const char *ext=strrchr(att->name,'.');
                                 if(ext&&(!strcasecmp(ext,".jpg")||!strcasecmp(ext,".jpeg")||
                                    !strcasecmp(ext,".png")||!strcasecmp(ext,".gif")||
-                                   !strcasecmp(ext,".webp")))att->is_image=1;
-                                if(ext&&(!strcasecmp(ext,".mp4")||!strcasecmp(ext,".mov")||
-                                   !strcasecmp(ext,".webm")||!strcasecmp(ext,".ogv")||
-                                   !strcasecmp(ext,".avi")))att->is_video=1;
+                                   !strcasecmp(ext,".webp")||!strcasecmp(ext,".bmp")))att->is_image=1;
+                                if(ext&&(!strcasecmp(ext,".mp4")||!strcasecmp(ext,".m4v")||
+                                   !strcasecmp(ext,".mov")||!strcasecmp(ext,".webm")||
+                                   !strcasecmp(ext,".ogv")||!strcasecmp(ext,".avi")||
+                                   !strcasecmp(ext,".mkv")))att->is_video=1;
+                                if(ext&&(!strcasecmp(ext,".mp3")||!strcasecmp(ext,".flac")||
+                                   !strcasecmp(ext,".wav")||!strcasecmp(ext,".ogg")||
+                                   !strcasecmp(ext,".opus")||!strcasecmp(ext,".m4a")||
+                                   !strcasecmp(ext,".aac")))att->is_audio=1;
                             }
                             if(att->url[0])message_items[message_count].attachment_count++;
                         }
@@ -2412,11 +2419,20 @@ static void render_top(void) {
             if(message_items[idx].attachment_count>0) {
                 int ai;
                 for(ai=0;ai<message_items[idx].attachment_count;ai++) {
-                    float ax=174.0f+ai*53.0f;
+                    float ax=174.0f+(ai%2)*106.0f;
+                    float ay=y+31.0f+(ai/2)*9.0f;
+                    char short_name[13];
+                    const char *name=message_items[idx].attachments[ai].name;
                     const char *kind=message_items[idx].attachments[ai].is_image?"IMG":
-                                    (message_items[idx].attachments[ai].is_video?"VID":"FILE");
-                    draw_aero_panel(ax,y+31,50,18);
-                    draw_text(kind,ax+7,y+35,0.27f,COL_ACCENT);
+                        (message_items[idx].attachments[ai].is_video?"VID":
+                        (message_items[idx].attachments[ai].is_audio?"AUD":"FILE"));
+                    size_t n=strlen(name);
+                    if(n>10) { memcpy(short_name,name,9); short_name[9]='~'; short_name[10]='\\0'; }
+                    else snprintf(short_name,sizeof(short_name),"%s",name[0]?name:"attachment");
+                    draw_aero_panel(ax,ay,102,8);
+                    draw_text(short_name,ax+3,ay+1,0.19f,COL_TEXT);
+                    draw_aero_button(ax+72,ay,28,8,"OPEN",COL_ACCENT);
+                    draw_text(kind,ax+55,ay+1,0.15f,COL_MUTED);
                 }
             }
         }
@@ -2546,11 +2562,15 @@ int main(int argc, char *argv[])
                     int base=(message_count>3?message_count-3:0)-list_offset;
                     int row=(int)((chat_cursor_y-49.0f)/56.0f);
                     int idx=base+row;
-                    int slot=(int)((chat_cursor_x-174.0f)/53.0f);
+                    int col=(int)((chat_cursor_x-174.0f)/106.0f);
+                    int media_row=(int)((chat_cursor_y-(49.0f+row*56.0f+31.0f))/9.0f);
+                    int slot=media_row*2+col;
                     float card_y=49.0f+row*56.0f;
                     if(row>=0&&row<3&&idx>=0&&idx<message_count&&
                        chat_cursor_y>=card_y+31.0f&&chat_cursor_y<=card_y+49.0f&&
-                       chat_cursor_x>=174.0f&&slot>=0&&slot<message_items[idx].attachment_count)
+                       chat_cursor_x>=174.0f&&col>=0&&col<2&&
+                       media_row>=0&&media_row<2&&slot>=0&&
+                       slot<message_items[idx].attachment_count)
                         open_image_attachment(idx,slot);
                     else snprintf(home_status,sizeof(home_status),"Move the cursor onto an attachment tile, then press A.");
                 }
